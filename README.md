@@ -51,10 +51,10 @@ You don't need to know your full architecture on Day 0. `supervision` grows with
 
 - **Outbound (`sync`):** Compiles high-signal Markdown bundles (`01..05.md`) with git metadata and syncs them into the vault (automatically skipping `02-architecture-and-contracts.md` at `seed` stage until architecture exists).
 - **Inbound (`--pull`):** Pulls proposals from `<vault>/inbox/*.md` into `docs/research/<slug>.md` and archives them to `<vault>/inbox/processed/`, keeping manual `notes/` untouched.
-- **Vault Scaffolder (`--init-vault`):** Creates `inbox/`, `inbox/processed/`, `notes/`, `.hermes.md`, `Proposals.base` (Obsidian Bases Pending vs. Processed table), `notes/Proposal Template.md`, `HOME.md`, and registers the vault in `<parent>/INDEX.md`.
+- **Vault Scaffolder (`--init-vault`):** Creates `inbox/`, `inbox/processed/`, `notes/`, `BRAIN_RULES.md` (readable by humans or any research bot), `Proposals.base` (Obsidian Bases Pending vs. Processed table), `notes/Proposal Template.md`, and `HOME.md`.
 - **Open, Agnostic Transport (auto-detected from `SUPERVISION_BRAIN_TARGET`):**
-  - **Local folder** (`~/Obsidian/MyProject-Brain` or `/path/to/vault`) — zero external tools; works with Obsidian Sync, iCloud, Syncthing, Dropbox, or local mounts.
-  - **`rclone` remote** (`myremote:projects/MyProject-Brain`) — works with WebDAV, Google Drive, S3, or local `rclone` aliases.
+  - **Local folder / Obsidian Sync (default — zero external tools):** Point `SUPERVISION_BRAIN_TARGET` at any local vault folder (e.g. `~/Obsidian/MyProject-Brain`). Open it in Obsidian and optionally enable Obsidian Sync, iCloud, Syncthing, or Dropbox. No `rclone` or external bots required!
+  - **`rclone` remote (optional):** Point at `myremote:projects/MyProject-Brain` for WebDAV, Google Drive, S3, or self-hosted vaults.
 
 ### 3. Wired Guardrails & Optional Packs
 
@@ -67,10 +67,13 @@ Core scripts (`scripts/doc-lint.mjs` & `scripts/sync-notebook.mjs`) require only
 | `visual-audit` | Opt-in browser/UI visual verification skill |
 | `upstream-audit` | Watermarked upstream git fork diff tracker (`scripts/check-upstream.mjs` + skill) |
 | `github-ci` | GitHub Actions workflow enforcing `doc-lint` on pushes and PRs |
+| `hermes` | Optional Hermes adapter: also generates `.hermes.md` in the vault and keeps `<parent>/INDEX.md` updated on sync |
 
-### 4. Hermes Research Agent Integration (`hermes/`)
+### 4. Research Bots (100% Optional)
 
-If you use [Hermes](https://github.com/NousResearch/hermes-agent) as your research & briefing manager, see [hermes/HERMES_SETUP.md](./hermes/HERMES_SETUP.md) and drop [hermes/skills/project-brain-manager/SKILL.md](./hermes/skills/project-brain-manager/SKILL.md) into Hermes so you can even spin up new Project Brain vaults from Hermes **before a repository exists**.
+The Obsidian Project Brain works great **with no research bot at all** — read `01..05.md` in Obsidian on desktop/mobile, write proposals in `inbox/` using `notes/Proposal Template.md`, or feed `01..05.md` into Claude, ChatGPT, NotebookLM, or an Obsidian AI plugin.
+
+If you *do* use [Hermes](https://github.com/NousResearch/hermes-agent), pass `--packs hermes` and see [hermes/HERMES_SETUP.md](./hermes/HERMES_SETUP.md) + [hermes/skills/project-brain-manager/SKILL.md](./hermes/skills/project-brain-manager/SKILL.md).
 
 ---
 

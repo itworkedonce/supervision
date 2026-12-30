@@ -123,7 +123,7 @@ function printHelp(config) {
       '',
       'Options:',
       '  --pull                    Pull new proposals (.md) from <target>/inbox into docs/research/',
-      '  --init-vault              Scaffold Obsidian vault structure (.hermes.md, Proposals.base, inbox/, notes/, HOME.md)',
+      '  --init-vault              Scaffold Obsidian vault structure (BRAIN_RULES.md, Proposals.base, inbox/, notes/, HOME.md)',
       '  --dry-run, --local-only   Build .notebook-bundle/ (or list inbox files) without writing to the vault',
       `  --target, --remote <dst>  Override ${envVar} (local path like ~/Obsidian/App-Brain OR rclone remote:path)`,
       '  --out <dir>               Override bundle output directory (default: .notebook-bundle)',
@@ -141,7 +141,7 @@ function parseArgs(argv, config) {
   let dryRun = false
   let pull = false
   let initVault = false
-  let registerIndex = config.brain?.registerParentIndex !== false
+  let registerIndex = Boolean(config.brain?.registerParentIndex)
   let target = resolveEnvTarget(config)
   let outDir = DEFAULT_OUT_DIR
   let help = false
@@ -620,29 +620,35 @@ function syncOutbound(outDir, transport, dryRun, config) {
 
 function buildVaultStarterFiles(config, transport) {
   const projectName = config.projectName || path.basename(REPO_ROOT)
+  const isHermes = Boolean(config.brain?.hermes || (Array.isArray(config.packs) && config.packs.includes('hermes')))
   const vaultPathLabel =
+    config.brain?.vaultPathLabel ||
     config.brain?.hermesVaultPath ||
     (transport.kind === 'local'
       ? transport.path
-      : `/vault/${transport.remote.slice(transport.remote.indexOf(':') + 1).replace(/^\/+/, '')}`)
+      : isHermes
+        ? `/vault/${transport.remote.slice(transport.remote.indexOf(':') + 1).replace(/^\/+/, '')}`
+        : transport.remote)
 
   const syncCmd = config.brain?.syncCommand || 'node scripts/sync-notebook.mjs'
   const pullCmd = config.brain?.pullCommand || 'node scripts/sync-notebook.mjs --pull'
 
-  const hermesMd = `# ${projectName} — Project Brain Rules
+  const brainRulesMd = `# ${projectName} — Project Brain Rules
+
+> Works for humans in Obsidian and any research assistant (Obsidian AI plugins, Claude, NotebookLM, Hermes, etc.).
 
 ## Vault Boundary
-- \`${vaultPathLabel}\` is the dedicated Project Brain for **${projectName}**.
-- Keep all ${projectName} research, notes, and proposals inside this vault. Never mix them into personal vaults or other projects.
+- \`${vaultPathLabel}\` is the dedicated Obsidian Project Brain for **${projectName}**.
+- Keep all ${projectName} research, notes, and proposals inside this vault.
 
 ## Reference Files (Strictly Read-Only)
-- Read \`01-constitution-and-rules.md\` through \`05-project-map.md\` (whichever exist for the project's current stage) whenever discussing ${projectName}.
-- Treat \`01..05.md\` and this \`.hermes.md\` as **strictly read-only** — the repository owns and regenerates them via \`${syncCmd}\`.
+- Read \`01-constitution-and-rules.md\` through \`05-project-map.md\` (whichever exist for the project's current stage) for live repo context.
+- Treat \`01..05.md\` and this file as **strictly read-only** — the repository owns and regenerates them via \`${syncCmd}\`.
 - Never overwrite or edit \`01..05.md\` directly.
 
 ## Saving Notes & Proposals
-- **Freeform research, links, rough brainstorms:** save in \`${vaultPathLabel}/notes/\`.
-- **Actionable proposals ("save in the inbox"):** write directly as a top-level Markdown file at \`${vaultPathLabel}/inbox/<kebab-case-topic>.md\` (no subfolders, never named \`README.md\`).
+- **Freeform research, links, rough brainstorms:** save in \`notes/\`.
+- **Actionable proposals ("save in the inbox"):** create a top-level Markdown file at \`inbox/<kebab-case-topic>.md\` (no subfolders, never named \`README.md\`).
 - Use this exact template (\`status: proposed\`):
 
 \`\`\`markdown
@@ -667,9 +673,9 @@ Concrete proposal, trade-offs, and rejected alternatives.
 - path/or/area — brief note on what changes or follows this decision.
 \`\`\`
 
-## After Saving & Safety
-- Always report the full file path after every save. For inbox proposals, confirm the path so the user can tell their coding agent: **"Check inbox for new proposals"** (which runs \`${pullCmd}\` and archives pulled files to \`inbox/processed/\`).
-- Never delete files; list bulk changes first and wait for approval.
+## Pulling Into the Repository
+- Once a proposal is saved in \`inbox/\`, tell your coding agent: **"Check inbox for new proposals"** (runs \`${pullCmd}\`, imports it into \`docs/research/\`, and archives the original to \`inbox/processed/\`).
+- Never delete files in bulk without confirmation.
 `
 
   const proposalsBase = `properties:
@@ -742,20 +748,27 @@ Welcome to the dedicated Obsidian vault for **${projectName}**.
 - [[05-project-map]] — Auto-generated folder and script overview
 
 ## Workspace
+- [[BRAIN_RULES]] — Read-only / inbox rules for humans and any research assistant
 - [[Proposals.base]] — Pending vs. processed inbox proposals
-- \`inbox/\` — Drop or ask your research agent to save actionable proposals here
+- \`inbox/\` — Drop actionable proposals here (or have your research assistant write them here)
 - \`notes/\` — Freeform brainstorms, clippings, and scratchpads
 `
 
-  return {
-    '.hermes.md': hermesMd,
+  const files = {
+    'BRAIN_RULES.md': brainRulesMd,
     'Proposals.base': proposalsBase,
     'notes/Proposal Template.md': proposalTemplate,
     'HOME.md': homeMd,
   }
+
+  if (isHermes) {
+    files['.hermes.md'] = `# ${projectName} — Hermes Vault Entrypoint\n\nRead and follow \`BRAIN_RULES.md\` in this vault strictly.\n\n- Vault path: \`${vaultPathLabel}\`\n- Treat \`01..05.md\`, \`BRAIN_RULES.md\`, and \`.hermes.md\` as strictly read-only.\n- Save freeform notes in \`${vaultPathLabel}/notes/\`.\n- Save actionable proposals in \`${vaultPathLabel}/inbox/<kebab-case-topic>.md\` (\`status: proposed\`) and report the full saved path.\n`
+  }
+
+  return files
 }
 
-function updateParentIndexContent(existingContent, projectName, vaultName, targetRaw) {
+function updateParentIndexContent(existingContent, projectName, vaultName, targetRaw, statusText = 'initialized') {
   const header = [
     '# Project Brains Index',
     '',
@@ -765,7 +778,7 @@ function updateParentIndexContent(existingContent, projectName, vaultName, targe
     '| --- | --- | --- | --- |',
   ].join('\n')
 
-  const row = `| **${projectName}** | \`${vaultName}/\` | \`${targetRaw}\` | active |`
+  const row = `| **${projectName}** | \`${vaultName}/\` | \`${targetRaw}\` | ${statusText} |`
   if (!existingContent) {
     return `${header}\n${row}\n`
   }
@@ -778,6 +791,48 @@ function updateParentIndexContent(existingContent, projectName, vaultName, targe
     return `${lines.join('\n')}\n`
   }
   return `${lines.join('\n')}\n${row}\n`
+}
+
+function updateParentIndex(transport, projectName, statusText) {
+  if (!transport) return
+  if (transport.kind === 'local') {
+    const parentDir = path.dirname(transport.path)
+    const vaultName = path.basename(transport.path)
+    const indexPath = path.join(parentDir, 'INDEX.md')
+    const existing = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : null
+    writeFileSync(indexPath, updateParentIndexContent(existing, projectName, vaultName, transport.raw, statusText), 'utf8')
+    console.log(`  updated: ${indexPath}`)
+    return
+  }
+  if (!hasRclone()) return
+  const colonIdx = transport.remote.indexOf(':')
+  const remotePrefix = transport.remote.slice(0, colonIdx + 1)
+  const remotePath = transport.remote.slice(colonIdx + 1).replace(/^\/+|\/+$/g, '')
+  const slashIdx = remotePath.lastIndexOf('/')
+  if (slashIdx <= 0) return
+  const parentRemote = `${remotePrefix}${remotePath.slice(0, slashIdx)}`
+  const vaultName = remotePath.slice(slashIdx + 1)
+  const remoteIndex = `${parentRemote}/INDEX.md`
+  const cat = spawnSync('rclone', ['cat', remoteIndex], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const existing = cat.status === 0 ? cat.stdout : null
+  const updated = updateParentIndexContent(existing, projectName, vaultName, transport.remote, statusText)
+  const tmpDir = mkdtempSync(path.join(tmpdir(), 'supervision-idx-'))
+  try {
+    const tmpIndex = path.join(tmpDir, 'INDEX.md')
+    writeFileSync(tmpIndex, updated, 'utf8')
+    const up = spawnSync('rclone', ['copyto', tmpIndex, remoteIndex], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    if (up.status === 0) {
+      console.log(`  updated: ${remoteIndex}`)
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
 }
 
 function initVault(transport, dryRun, registerIndex, config) {
@@ -815,12 +870,7 @@ function initVault(transport, dryRun, registerIndex, config) {
     }
 
     if (registerIndex) {
-      const parentDir = path.dirname(transport.path)
-      const vaultName = path.basename(transport.path)
-      const indexPath = path.join(parentDir, 'INDEX.md')
-      const existing = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : null
-      writeFileSync(indexPath, updateParentIndexContent(existing, projectName, vaultName, transport.raw), 'utf8')
-      console.log(`  updated: ${indexPath}`)
+      updateParentIndex(transport, projectName, 'initialized')
     }
 
     console.log(`Vault initialized at ${transport.path}`)
@@ -861,30 +911,7 @@ function initVault(transport, dryRun, registerIndex, config) {
     }
 
     if (registerIndex) {
-      const colonIdx = transport.remote.indexOf(':')
-      const remotePrefix = transport.remote.slice(0, colonIdx + 1)
-      const remotePath = transport.remote.slice(colonIdx + 1).replace(/^\/+|\/+$/g, '')
-      const slashIdx = remotePath.lastIndexOf('/')
-      if (slashIdx > 0) {
-        const parentRemote = `${remotePrefix}${remotePath.slice(0, slashIdx)}`
-        const vaultName = remotePath.slice(slashIdx + 1)
-        const remoteIndex = `${parentRemote}/INDEX.md`
-        const cat = spawnSync('rclone', ['cat', remoteIndex], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-        const existing = cat.status === 0 ? cat.stdout : null
-        const updated = updateParentIndexContent(existing, projectName, vaultName, transport.remote)
-        const tmpIndex = path.join(stageDir, 'PARENT_INDEX.md')
-        writeFileSync(tmpIndex, updated, 'utf8')
-        const up = spawnSync('rclone', ['copyto', tmpIndex, remoteIndex], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-        if (up.status === 0) {
-          console.log(`  updated: ${remoteIndex}`)
-        }
-      }
+      updateParentIndex(transport, projectName, 'initialized')
     }
 
     console.log(`Remote vault initialized at ${transport.remote}`)
@@ -1121,6 +1148,12 @@ function main() {
   printBundleSummary(options.outDir, files)
 
   const code = syncOutbound(options.outDir, transport, options.dryRun, config)
+  if (code === 0 && !options.dryRun && transport && options.registerIndex) {
+    const projectName = config.projectName || path.basename(REPO_ROOT)
+    const stage = config.stage || 'seed'
+    const statusText = `synced (${stage} · \`${meta.commit}\` · ${meta.generatedAt.slice(0, 10)})`
+    updateParentIndex(transport, projectName, statusText)
+  }
   if (code !== 0) process.exitCode = code
 }
 

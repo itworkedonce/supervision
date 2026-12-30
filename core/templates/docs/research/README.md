@@ -2,9 +2,14 @@
 
 Distilled findings and proposals promoted from the external **{{PROJECT_NAME}} Project Brain** (Obsidian vault) so decisions stay traceable alongside the project.
 
-## Obsidian / Hermes Inbox Protocol ("Save in the Inbox")
+## Obsidian Inbox Protocol ("Save in the Inbox")
 
-> **Instructions for Hermes / Research Agents:** Treat `{{HERMES_VAULT_PATH}}/01..05.md` as read-only context. Save freeform notes in `{{HERMES_VAULT_PATH}}/notes/`. Whenever asked to **"save in the inbox"**, write a new top-level Markdown file at **`{{HERMES_VAULT_PATH}}/inbox/<kebab-case-topic>.md`** using the template below (`status: proposed`), then confirm the path so the user can tell their coding agent **"Check inbox for new proposals"**.
+Works whether you author proposals **directly in Obsidian**, via an **Obsidian AI plugin**, **NotebookLM**, **Claude/ChatGPT**, or an autonomous research bot (such as Hermes):
+
+- Treat `01..05.md` inside the Obsidian vault (`{{VAULT_PATH_LABEL}}`) as read-only repo context.
+- Save freeform brainstorms and clippings in `notes/`.
+- Save actionable proposals as top-level Markdown files in **`inbox/<kebab-case-topic>.md`** using the template below (`status: proposed`).
+- Back in your coding agent, say **"Check inbox for new proposals"** (runs `{{PULL_CMD}}` and archives pulled files to `inbox/processed/`).
 
 ## Proposal Lifecycle (`proposed` -> `adopted` | `superseded`)
 

@@ -8,7 +8,7 @@ Canonical documentation hub for **{{PROJECT_NAME}}**.
 {{ARCHITECTURE_INDEX_LINE}}
 ## Plans & Research
 
-{{PLANS_INDEX_LINE}}- [research/README.md](./research/README.md) — Obsidian / Hermes inbox protocol and research proposal lifecycle (`proposed` -> `adopted` | `superseded`).
+{{PLANS_INDEX_LINE}}- [research/README.md](./research/README.md) — Obsidian inbox protocol and research proposal lifecycle (`proposed` -> `adopted` | `superseded`).
 
 ## Repository Entrypoints
 

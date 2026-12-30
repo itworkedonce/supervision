@@ -51,12 +51,12 @@ try {
   assert.ok(existsSync(path.join(seedRepo, 'AGENTS.md')), 'AGENTS.md created')
   assert.equal(readFileSync(path.join(seedRepo, 'CLAUDE.md'), 'utf8').trim(), '@AGENTS.md')
   assert.ok(!existsSync(path.join(seedRepo, 'docs', 'ARCHITECTURE.md')), 'seed omits ARCHITECTURE.md')
-  assert.ok(existsSync(path.join(seedVault, '.hermes.md')), 'vault .hermes.md created')
+  assert.ok(existsSync(path.join(seedVault, 'BRAIN_RULES.md')), 'vault BRAIN_RULES.md created')
+  assert.ok(!existsSync(path.join(seedVault, '.hermes.md')), 'plain Obsidian Sync user does NOT get .hermes.md')
+  assert.ok(!existsSync(path.join(vaultsRoot, 'INDEX.md')), 'plain local vault does NOT pollute parent folder with INDEX.md')
   assert.ok(existsSync(path.join(seedVault, 'Proposals.base')), 'vault Proposals.base created')
   assert.ok(existsSync(path.join(seedVault, 'notes', 'Proposal Template.md')), 'vault Proposal Template.md created')
   assert.ok(existsSync(path.join(seedVault, 'HOME.md')), 'vault HOME.md created')
-  assert.ok(existsSync(path.join(vaultsRoot, 'INDEX.md')), 'parent projects/INDEX.md created')
-  assert.match(readFileSync(path.join(vaultsRoot, 'INDEX.md'), 'utf8'), /Creative Book/)
 
   // Run doc-lint on seed project
   const seedLintOut = runNode(['scripts/doc-lint.mjs'], seedRepo)
@@ -104,7 +104,7 @@ try {
       '--stage',
       'active',
       '--packs',
-      'vite-ts,visual-audit,upstream-audit,github-ci',
+      'vite-ts,visual-audit,upstream-audit,github-ci,hermes',
       '--brain',
       viteVault,
       '--init-vault',
@@ -127,6 +127,9 @@ try {
 
   runNode(['scripts/sync-notebook.mjs'], viteRepo)
   assert.ok(existsSync(path.join(viteVault, '02-architecture-and-contracts.md')), '02 included at active stage')
+  assert.ok(existsSync(path.join(viteVault, '.hermes.md')), 'hermes pack creates .hermes.md')
+  assert.ok(existsSync(path.join(vaultsRoot, 'INDEX.md')), 'hermes pack updates parent INDEX.md')
+  assert.match(readFileSync(path.join(vaultsRoot, 'INDEX.md'), 'utf8'), /My Vite App.*synced \(active/)
 
   // Verify --upgrade refreshes engine scripts without touching customized AGENTS.md
   const customAgents = `${readFileSync(path.join(viteRepo, 'AGENTS.md'), 'utf8')}\n<!-- custom user line -->\n`
@@ -152,10 +155,10 @@ try {
   const pyLintOut = runNode(['scripts/doc-lint.mjs'], pyRepo)
   assert.match(pyLintOut, /doc-lint passed \(stage=seed/)
 
-  // Verify parent INDEX.md registered BOTH projects cleanly
+  // Verify parent INDEX.md has My Vite App (hermes pack) and NOT Creative Book (plain local Obsidian)
   const parentIndex = readFileSync(path.join(vaultsRoot, 'INDEX.md'), 'utf8')
-  assert.match(parentIndex, /Creative Book/)
   assert.match(parentIndex, /My Vite App/)
+  assert.ok(!parentIndex.includes('Creative Book'), 'non-hermes local vault did not write parent INDEX.md')
 
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {

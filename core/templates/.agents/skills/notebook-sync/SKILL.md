@@ -1,6 +1,6 @@
 ---
 name: notebook-sync
-description: Synchronizes repository documentation with the dedicated Obsidian Project Brain (via local path or rclone) and pulls/promotes proposals from the vault inbox into docs/research/. Activate when syncing docs outbound, initializing a vault, or checking the Obsidian/Hermes inbox for new proposals.
+description: Synchronizes repository documentation with the dedicated Obsidian Project Brain (via local path / Obsidian Sync or rclone) and pulls/promotes proposals from the vault inbox into docs/research/. Activate when syncing docs outbound, initializing a vault, or checking the Obsidian inbox for new proposals.
 ---
 
 # Project Brain & Obsidian Sync

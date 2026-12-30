@@ -15,8 +15,9 @@
   },
   "brain": {
     "envVar": "SUPERVISION_BRAIN_TARGET",
-    "hermesVaultPath": "{{HERMES_VAULT_PATH}}",
-    "registerParentIndex": true,
+    "vaultPathLabel": "{{VAULT_PATH_LABEL}}",
+    "hermes": false,
+    "registerParentIndex": false,
     "syncCommand": "{{SYNC_CMD}}",
     "pullCommand": "{{PULL_CMD}}",
     "repoMapDirs": [],

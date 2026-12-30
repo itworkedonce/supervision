@@ -12,6 +12,8 @@ Before running the scaffolder, inspect the current working directory (`TARGET_DI
    - `pyproject.toml` / `requirements.txt` / ComfyUI custom node (`__init__.py` with `NODE_CLASS_MAPPINGS`) -> suggest pack `python`.
    - Non-tech / research / writing / creative project -> use **no stack pack** (`seed` stage, zero dependencies).
    - Fork tracking an upstream repo -> optionally add pack `upstream-audit`.
+   - Local Obsidian / Obsidian Sync user -> no bot pack needed (just pass `--brain ~/Obsidian/<ProjectName>-Brain`).
+   - Hermes research agent user -> optionally add pack `hermes`.
 3. Choose the initial **maturity stage** (unless the user specified one):
    - **`seed`** (default for brand-new or non-tech projects): lean Tier-1 `AGENTS.md`, `ROADMAP.md`, and Obsidian `inbox/` loop — no premature architecture docs.
    - **`active`** (existing codebase with real directories and conventions): adds `.agents/rules/architecture.md`, `docs/ARCHITECTURE.md`, and `docs/plans/README.md`.
@@ -64,7 +66,7 @@ Run:
 node scripts/sync-notebook.mjs --init-vault
 ```
 
-This creates the project's isolated Obsidian vault structure (`inbox/`, `inbox/processed/`, `notes/`, `.hermes.md`, `Proposals.base`, `notes/Proposal Template.md`, `HOME.md`) without overwriting any existing vault files, and updates `<parent>/INDEX.md` so research agents like Hermes automatically discover it.
+This creates the project's isolated Obsidian vault structure (`inbox/`, `inbox/processed/`, `notes/`, `BRAIN_RULES.md`, `Proposals.base`, `notes/Proposal Template.md`, `HOME.md`) without overwriting any existing vault files. If the optional `hermes` pack is enabled, it also writes `.hermes.md` and registers the vault in `<parent>/INDEX.md`.
 
 ## Step 5 — Verify & Report
 

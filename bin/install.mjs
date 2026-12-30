@@ -12,7 +12,7 @@ const __filename = fileURLToPath(import.meta.url)
 const TEMPLATE_ROOT = path.resolve(path.dirname(__filename), '..')
 const TEMPLATE_VERSION = '0.1.0'
 const VALID_STAGES = new Set(['seed', 'active', 'mature'])
-const AVAILABLE_PACKS = ['vite-ts', 'python', 'visual-audit', 'upstream-audit', 'github-ci']
+const AVAILABLE_PACKS = ['vite-ts', 'python', 'visual-audit', 'upstream-audit', 'github-ci', 'hermes']
 
 function slugify(value) {
   return (
@@ -37,8 +37,8 @@ function printHelp() {
       '  --name <name>             Human-readable project name (default: folder name)',
       '  --summary <text>          Short one-line project summary for AGENTS.md',
       '  --stage <stage>           Maturity stage: seed | active | mature (default: seed)',
-      '  --brain <target>          Obsidian vault target: local path OR rclone remote:path',
-      '  --hermes-vault <path>     Vault path as seen inside Hermes (auto-derived if omitted)',
+      '  --brain <target>          Obsidian vault target: local path (Obsidian Sync/local) OR rclone remote:path',
+      '  --vault-label <path>      Display path for docs/BRAIN_RULES.md (e.g. /vault/projects/App-Brain for Hermes)',
       `  --packs <a,b>             Comma-separated optional packs: ${AVAILABLE_PACKS.join(', ')}`,
       '  --runner <runner>         Command runner: auto | bun | npm | pnpm | node (default: auto)',
       '  --init-vault              Also run sync-notebook.mjs --init-vault after scaffolding',
@@ -106,11 +106,13 @@ function parseArgs(argv) {
       i += 1
     } else if (arg.startsWith('--brain=')) {
       opts.brain = arg.slice('--brain='.length)
-    } else if (arg === '--hermes-vault') {
+    } else if (arg === '--hermes-vault' || arg === '--vault-label') {
       opts.hermesVault = readNext(i, arg)
       i += 1
     } else if (arg.startsWith('--hermes-vault=')) {
       opts.hermesVault = arg.slice('--hermes-vault='.length)
+    } else if (arg.startsWith('--vault-label=')) {
+      opts.hermesVault = arg.slice('--vault-label='.length)
     } else if (arg === '--packs') {
       opts.packs = readNext(i, arg)
         .split(',')
@@ -202,18 +204,18 @@ function deriveCommands(runner, packs) {
   }
 }
 
-function deriveHermesVaultPath(brainTarget, explicitHermesVault, projectName) {
-  if (explicitHermesVault) return explicitHermesVault
-  if (!brainTarget) return `/vault/projects/${projectName}-Brain`
+function deriveVaultPathLabel(brainTarget, explicitLabel, projectName, isHermes) {
+  if (explicitLabel) return explicitLabel
+  if (!brainTarget) return isHermes ? `/vault/projects/${projectName}-Brain` : `~/Obsidian/${projectName}-Brain`
   if (brainTarget.startsWith('/') || brainTarget.startsWith('~/') || brainTarget.startsWith('./')) {
     return brainTarget
   }
   const colonIdx = brainTarget.indexOf(':')
-  if (colonIdx > 0) {
+  if (colonIdx > 0 && isHermes) {
     const suffix = brainTarget.slice(colonIdx + 1).replace(/^\/+/, '')
     return `/vault/${suffix}`
   }
-  return `/vault/projects/${projectName}-Brain`
+  return brainTarget
 }
 
 function interpolate(content, vars) {
@@ -413,7 +415,8 @@ function main() {
   const runner = detectRunner(opts.target, opts.runner)
   const cmds = deriveCommands(runner, opts.packs)
   const slug = slugify(opts.name)
-  const hermesVaultPath = deriveHermesVaultPath(opts.brain, opts.hermesVault, opts.name)
+  const isHermes = opts.packs.includes('hermes')
+  const vaultPathLabel = deriveVaultPathLabel(opts.brain, opts.hermesVault, opts.name, isHermes)
   const includeActiveFiles = opts.stage === 'active' || opts.stage === 'mature'
 
   const vars = {
@@ -421,7 +424,7 @@ function main() {
     PROJECT_SLUG: slug,
     PROJECT_SUMMARY: opts.summary,
     STAGE: opts.stage,
-    HERMES_VAULT_PATH: hermesVaultPath,
+    VAULT_PATH_LABEL: vaultPathLabel,
     DOC_LINT_CMD: cmds.docLint,
     SYNC_CMD: cmds.sync,
     PULL_CMD: cmds.pull,
@@ -472,6 +475,8 @@ function main() {
     if (rel === 'supervision.config.json') {
       const parsed = JSON.parse(content)
       parsed.packs = [...opts.packs]
+      parsed.brain.hermes = isHermes
+      parsed.brain.registerParentIndex = isHermes
       content = `${JSON.stringify(parsed, null, 2)}\n`
     }
     writeManagedFile(path.join(opts.target, rel), content, { force: opts.force, dryRun: opts.dryRun, log })
@@ -484,6 +489,10 @@ function main() {
 
   // 3. Optional packs
   for (const packName of opts.packs) {
+    if (packName === 'hermes') {
+      log('Applying pack: hermes (enabled .hermes.md vault entrypoint & parent INDEX.md registry)')
+      continue
+    }
     log(`Applying pack: ${packName}`)
     copyPackDirectory(packName, opts.target, runner, { force: opts.force, dryRun: opts.dryRun, log })
   }
@@ -495,7 +504,7 @@ function main() {
     log,
   })
 
-  const exampleTarget = opts.brain || `myremote:projects/${opts.name}-Brain`
+  const exampleTarget = opts.brain || (isHermes ? `myremote:projects/${opts.name}-Brain` : `~/Obsidian/${opts.name}-Brain`)
   mergeEnvKey(path.join(opts.target, '.env.example'), 'SUPERVISION_BRAIN_TARGET', exampleTarget, {
     dryRun: opts.dryRun,
     log,
