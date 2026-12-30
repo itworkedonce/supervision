@@ -130,13 +130,13 @@ function isExternalOrAnchorTarget(rawTarget) {
   return /^(?:https?:\/\/|mailto:|file:\/\/|obsidian:\/\/)/i.test(trimmed)
 }
 
-function stripFencedCodeBlocks(markdown) {
-  return markdown.replace(/^```[\s\S]*?^```/gm, '')
+function stripCodeBlocksAndSpans(markdown) {
+  return markdown.replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]+`/g, '')
 }
 
 function extractRelativeLinkTargets(markdown) {
   const targets = new Set()
-  const cleaned = stripFencedCodeBlocks(markdown)
+  const cleaned = stripCodeBlocksAndSpans(markdown)
   const linkRe = /\]\(([^)]+)\)/g
   let match = linkRe.exec(cleaned)
   while (match !== null) {
@@ -144,7 +144,11 @@ function extractRelativeLinkTargets(markdown) {
     if (!isExternalOrAnchorTarget(rawTarget)) {
       const withoutFragment = rawTarget.split('#')[0].split('?')[0].trim()
       if (withoutFragment) {
-        targets.add(withoutFragment)
+        try {
+          targets.add(decodeURIComponent(withoutFragment))
+        } catch {
+          targets.add(withoutFragment)
+        }
       }
     }
     match = linkRe.exec(cleaned)

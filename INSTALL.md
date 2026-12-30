@@ -36,8 +36,9 @@ node /tmp/supervision/bin/install.mjs \
   --stage "<seed|active|mature>" \
   --packs "<comma-separated-packs-or-omit>" \
   --brain "<BRAIN_TARGET-or-omit>"
-rm -rf /tmp/supervision
 ```
+
+*(Keep `/tmp/supervision` until Step 5 if you plan to run `hermes/setup-hermes.mjs` in Step 4.)*
 
 Notes:
 - `bin/install.mjs` is **non-destructive**: it will never overwrite existing user-authored `AGENTS.md`, `docs/*`, or code files unless `--force` is passed.
@@ -68,14 +69,14 @@ If `BRAIN_TARGET` was provided, run:
 node scripts/sync-notebook.mjs --init-vault
 ```
 
-This creates the project's isolated Obsidian vault structure (`inbox/`, `inbox/processed/`, `notes/`, `BRAIN_RULES.md`, `Proposals.base`, `notes/Proposal Template.md`, `HOME.md`) without overwriting any existing vault files. If the optional `hermes` pack is enabled, it also writes `.hermes.md` and registers the vault in `<parent>/INDEX.md`.
+This creates the project's isolated Obsidian vault structure (`inbox/`, `inbox/processed/`, `notes/`, `BRAIN_RULES.md`, `Proposals.base`, `notes/Proposal Template.md`, `HOME.md`) without overwriting any existing vault files. If the optional `hermes` pack is enabled, it also writes `.hermes.md`, registers the vault in `<parent>/INDEX.md`, and **automatically creates the project inside Hermes's `projects.db`** (when a local Hermes Docker container or `projects.db` is present).
 
 **If the user enabled the `hermes` pack and has not wired `/vault/projects` yet:**
-Run `node /tmp/supervision/hermes/setup-hermes.mjs` (preview first, then `--apply` after showing the plan to the user) before deleting `/tmp/supervision`. This automates creating `/vault/projects/.hermes.md`, `/vault/projects/INDEX.md`, updating the personal vault pointer, and checking/patching `HERMES_WRITE_SAFE_ROOT`.
+Run `node /tmp/supervision/hermes/setup-hermes.mjs` (preview first, then `--apply` after showing the plan to the user).
 
-## Step 5 — Verify & Report
+## Step 5 — Clean Up, Verify & Report
 
-Run all checks and report only observed outputs:
+Clean up the temporary clone (`rm -rf /tmp/supervision`), then run all checks and report only observed outputs:
 
 ```bash
 node scripts/doc-lint.mjs

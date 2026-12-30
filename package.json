@@ -1,6 +1,6 @@
 {
   "name": "supervision",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Progressive 4-tier AI development workflow, wired guardrails, and bidirectional Obsidian Project Brain template.",
   "type": "module",
   "bin": {

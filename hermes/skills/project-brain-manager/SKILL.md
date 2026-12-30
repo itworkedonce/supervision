@@ -14,8 +14,8 @@ description: Discovers active per-project Obsidian Project Brain vaults via /vau
 ## 1. Discovering Existing Project Brains
 
 1. Read `/vault/projects/INDEX.md` (and check `/vault/projects/` if the index does not exist yet).
-2. Before discussing or saving notes for a project, read that vault's `.hermes.md` and its `01..05.md` reference files (whichever exist for its current stage).
-3. Treat `01..05.md` and `.hermes.md` as **strictly read-only** — they are owned by the project's repository (`supervision`).
+2. Before discussing or saving notes for a project, read that vault's `BRAIN_RULES.md` (or `.hermes.md`) and its `01..05.md` reference files (whichever exist for its current stage).
+3. Treat `01..05.md`, `BRAIN_RULES.md`, and `.hermes.md` as **strictly read-only** — they are owned by the project's repository (`supervision`).
 
 ## 2. Creating a New Project Brain Vault (Before or Alongside a Repo)
 
@@ -27,11 +27,12 @@ When the user says **"Create a new Project Brain for `<Name>`"** (or similar):
    - `/vault/projects/<Name>-Brain/inbox/processed/`
    - `/vault/projects/<Name>-Brain/notes/`
 3. Create these starter files (do **not** overwrite if they already exist):
-   - **`.hermes.md`** — Project vault rules: `/vault/projects/<Name>-Brain` boundary, `01..05.md` strictly read-only, freeform notes in `notes/`, actionable proposals in `inbox/<kebab-case-topic>.md` (`status: proposed`), always confirm saved paths.
-   - **`Proposals.base`** — Obsidian Bases table with two views: **Pending Inbox** (`file.inFolder("inbox")` excluding `inbox/processed`) and **Processed** (`file.inFolder("inbox/processed")`).
-   - **`notes/Proposal Template.md`** — Obsidian Templater template with `topic`, `date`, `status: proposed` frontmatter and sections: `Context`, `External Sources`, `Proposal / Influence on <Name>`, `Target Files / Scope`.
-   - **`HOME.md`** — Quick dashboard linking `01..05.md`, `Proposals.base`, `inbox/`, and `notes/`.
-4. Register the new vault in `/vault/projects/INDEX.md` (creating the table if it does not exist).
+   - **`BRAIN_RULES.md`** — Project vault rules: `/vault/projects/<Name>-Brain` boundary, `01..05.md` strictly read-only, freeform notes in `notes/`, actionable proposals in `inbox/<kebab-case-topic>.md` (`status: proposed`), always confirm saved paths.
+   - **`.hermes.md`** — Short Hermes entrypoint pointing straight to `BRAIN_RULES.md` and listing the vault's `inbox/` and `notes/` paths.
+   - **`Proposals.base`** — Obsidian Bases table with two views: **Pending Inbox** (`file.inFolder("inbox")` excluding `inbox/processed` and `README.md`) and **Processed** (`file.inFolder("inbox/processed")` excluding `README.md`).
+   - **`notes/Proposal Template.md`** — Obsidian proposal template (`{{title}}`, `{{date}}`, `status: proposed`) with sections: `Context`, `External Sources`, `Proposal / Influence on <Name>`, `Target Files / Scope`.
+   - **`HOME.md`** — Quick dashboard linking `01..05.md`, `BRAIN_RULES`, `Proposals.base`, `inbox/`, and `notes/`.
+4. Register the new vault in `/vault/projects/INDEX.md` (with status `idea-only`, creating the table if it does not exist).
 5. Reply to the user with:
    - The created vault path: `/vault/projects/<Name>-Brain`
    - The sync target to hand to their coding agent when installing `supervision`:

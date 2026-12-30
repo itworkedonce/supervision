@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
 const TEMPLATE_ROOT = path.resolve(path.dirname(__filename), '..')
-const TEMPLATE_VERSION = '0.1.0'
+const TEMPLATE_VERSION = '0.2.0'
 const VALID_STAGES = new Set(['seed', 'active', 'mature'])
 const AVAILABLE_PACKS = ['vite-ts', 'python', 'visual-audit', 'upstream-audit', 'github-ci', 'hermes']
 
@@ -285,11 +285,20 @@ function mergeEnvKey(destPath, key, value, { dryRun = false, log }) {
   log(`  updated: ${destPath} (+${key})`)
 }
 
-function mergePackageJson(targetDir, runner, packs, { dryRun = false, log }) {
+function mergePackageJson(targetDir, runner, packs, projectSlug, { dryRun = false, log }) {
   const pkgPath = path.join(targetDir, 'package.json')
-  if (!existsSync(pkgPath)) return
+  const existed = existsSync(pkgPath)
+  if (!existed && !packs.includes('vite-ts')) return
 
-  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+  const pkg = existed
+    ? JSON.parse(readFileSync(pkgPath, 'utf8'))
+    : {
+        name: projectSlug,
+        version: '0.1.0',
+        private: true,
+        type: 'module',
+        scripts: {},
+      }
   pkg.scripts = pkg.scripts || {}
 
   const runPrefix = runner === 'bun' ? 'bun run' : runner === 'pnpm' ? 'pnpm run' : 'npm run'
@@ -300,7 +309,7 @@ function mergePackageJson(targetDir, runner, packs, { dryRun = false, log }) {
     'brain:init': 'node scripts/sync-notebook.mjs --init-vault',
   }
 
-  let changed = false
+  let changed = !existed
   for (const [k, v] of Object.entries(baseScripts)) {
     if (!pkg.scripts[k]) {
       pkg.scripts[k] = v
@@ -312,7 +321,11 @@ function mergePackageJson(targetDir, runner, packs, { dryRun = false, log }) {
     const packMeta = JSON.parse(readFileSync(path.join(TEMPLATE_ROOT, 'packs', 'vite-ts', 'pack.json'), 'utf8'))
     for (const [k, v] of Object.entries(packMeta.scripts)) {
       if (!pkg.scripts[k]) {
-        pkg.scripts[k] = String(v).replaceAll('npm run', runPrefix)
+        let cmd = String(v).replaceAll('npm run', runPrefix)
+        if (k === 'verify:all' && !pkg.scripts.build) {
+          cmd = cmd.replace(/\s*&&\s*(?:npm|bun|pnpm)\s+run\s+build\b/, '')
+        }
+        pkg.scripts[k] = cmd
         changed = true
       }
     }
@@ -351,11 +364,11 @@ function mergePackageJson(targetDir, runner, packs, { dryRun = false, log }) {
     return
   }
   if (dryRun) {
-    log(`  [dry-run] merge scripts into: ${pkgPath}`)
+    log(`  [dry-run] ${existed ? 'merge scripts into' : 'create'}: ${pkgPath}`)
     return
   }
   writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
-  log(`  updated: ${pkgPath}`)
+  log(`  ${existed ? 'updated' : 'created'}: ${pkgPath}`)
 }
 
 function copyPackDirectory(packName, targetDir, runner, { force, dryRun, log }) {
@@ -509,7 +522,7 @@ async function main() {
     return
   }
 
-  const runner = detectRunner(opts.target, opts.runner)
+  const runner = detectRunner(opts.target, opts.runner === 'auto' && opts.packs.includes('vite-ts') && !existsSync(path.join(opts.target, 'package.json')) ? 'npm' : opts.runner)
   const cmds = deriveCommands(runner, opts.packs)
   const slug = slugify(opts.name)
   const isHermes = opts.packs.includes('hermes')
@@ -614,7 +627,7 @@ async function main() {
     })
   }
 
-  mergePackageJson(opts.target, runner, opts.packs, { dryRun: opts.dryRun, log })
+  mergePackageJson(opts.target, runner, opts.packs, slug, { dryRun: opts.dryRun, log })
 
   // 5. Optional vault initialization
   if (opts.initVault && !opts.dryRun) {

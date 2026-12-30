@@ -13,8 +13,8 @@ const __filename = fileURLToPath(import.meta.url)
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..')
 const INSTALLER = path.join(REPO_ROOT, 'bin', 'install.mjs')
 
-function runNode(args, cwd) {
-  const res = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' })
+function runNode(args, cwd, extraEnv = {}) {
+  const res = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...process.env, ...extraEnv } })
   if (res.status !== 0) {
     throw new Error(
       `Command failed (exit ${res.status}): node ${args.join(' ')}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}`,
@@ -46,6 +46,7 @@ try {
       '--init-vault',
     ],
     REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
   )
 
   assert.ok(existsSync(path.join(seedRepo, 'AGENTS.md')), 'AGENTS.md created')
@@ -82,6 +83,39 @@ try {
   assert.ok(existsSync(path.join(seedVault, 'inbox', 'processed', 'Chapter Outline Idea.md')))
   assert.ok(!existsSync(path.join(seedVault, 'inbox', 'Chapter Outline Idea.md')))
 
+  // Mark pulled note as adopted, then drop a same-named follow-up + non-Latin note in inbox/
+  const adoptedContent = '---\ntopic: chapter-outline-idea\ndate: 2026-12-30\nstatus: adopted\n---\n\n# Adopted Final\n'
+  writeFileSync(path.join(seedRepo, 'docs', 'research', 'chapter-outline-idea.md'), adoptedContent, 'utf8')
+  writeFileSync(
+    path.join(seedVault, 'inbox', 'Chapter Outline Idea.md'),
+    '---\ntopic: chapter-outline-idea\ndate: 2026-12-30\nstatus: proposed\n---\n\n# Revised Idea v2\n',
+    'utf8',
+  )
+  writeFileSync(path.join(seedVault, 'inbox', '日本語メモ.md'), '# Memo 1\n', 'utf8')
+  writeFileSync(path.join(seedVault, 'inbox', '提案2.md'), '# Memo 2\n', 'utf8')
+
+  const pull2Out = runNode(['scripts/sync-notebook.mjs', '--pull'], seedRepo)
+  assert.match(pull2Out, /CONFLICT-SAFE \(1\)/, 'adopted note collision handled safely')
+  assert.equal(
+    readFileSync(path.join(seedRepo, 'docs', 'research', 'chapter-outline-idea.md'), 'utf8'),
+    adoptedContent,
+    'adopted doc was NOT overwritten',
+  )
+  assert.ok(!existsSync(path.join(seedRepo, 'docs', 'research', 'project.md')), 'non-Latin never collapses to project.md')
+
+  // Verify doc-lint handles %20 URL-encoded spaces and inline backtick examples cleanly
+  writeFileSync(path.join(seedRepo, 'docs', 'My Space Doc.md'), '# Space Doc\n', 'utf8')
+  const idxPath = path.join(seedRepo, 'docs', 'INDEX.md')
+  writeFileSync(
+    idxPath,
+    `${readFileSync(idxPath, 'utf8')}\n- [My Space Doc](./My%20Space%20Doc.md) — inline example \`[fake](./nope.md)\`\n`,
+    'utf8',
+  )
+  assert.match(runNode(['scripts/doc-lint.mjs'], seedRepo), /doc-lint passed/)
+
+  // Verify HOME.md does not emit broken [[02-architecture-and-contracts]] wikilink at seed stage
+  assert.ok(!readFileSync(path.join(seedVault, 'HOME.md'), 'utf8').includes('[[02-architecture-and-contracts]]'))
+
   // ---------------- Test 2: Existing `active` Vite + TS repo with packs + safe upgrade ----------------
   console.log('2. Testing active Vite+TS install with packs + non-destructive merge + --upgrade...')
   const viteRepo = path.join(sandbox, 'my-vite-app')
@@ -110,6 +144,7 @@ try {
       '--init-vault',
     ],
     REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
   )
 
   const mergedPkg = JSON.parse(readFileSync(path.join(viteRepo, 'package.json'), 'utf8'))
@@ -149,6 +184,7 @@ try {
   runNode(
     [INSTALLER, '--target', pyRepo, '--name', 'ComfyUI My Nodes', '--stage', 'seed', '--packs', 'python'],
     REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
   )
   assert.ok(existsSync(path.join(pyRepo, 'Makefile')), 'python Makefile installed')
   assert.ok(existsSync(path.join(pyRepo, '.agents', 'rules', 'python.md')), 'python rules installed')
@@ -160,8 +196,8 @@ try {
   assert.match(parentIndex, /My Vite App/)
   assert.ok(!parentIndex.includes('Creative Book'), 'non-hermes local vault did not write parent INDEX.md')
 
-  // ---------------- Test 4: Plug-and-play Hermes one-time setup helper ----------------
-  console.log('4. Testing hermes/setup-hermes.mjs preview & --apply...')
+  // ---------------- Test 4: Plug-and-play Hermes one-time setup helper + auto projects.db registration ----------------
+  console.log('4. Testing hermes/setup-hermes.mjs (quoted/YAML/idempotency) & auto projects.db registration...')
   const mockVaultRoot = path.join(sandbox, 'mock-hermes-vault')
   mkdirSync(path.join(mockVaultRoot, 'Personal'), { recursive: true })
   mkdirSync(path.join(mockVaultRoot, 'LegacyApp-Project-Brain'), { recursive: true })
@@ -169,7 +205,7 @@ try {
   const mockCompose = path.join(sandbox, 'coolify-hermes.yml')
   writeFileSync(
     mockCompose,
-    'services:\n  hermes:\n    environment:\n      - HERMES_WRITE_SAFE_ROOT=/opt/data:/vault/Personal\n',
+    'services:\n  hermes:\n    environment:\n      - HERMES_WRITE_SAFE_ROOT="/opt/data:/vault/Personal"\n',
     'utf8',
   )
 
@@ -177,6 +213,7 @@ try {
   const previewOut = runNode(
     [hermesSetup, '--vault-root', mockVaultRoot, '--compose', mockCompose, '--remote', 'myvault'],
     REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
   )
   assert.match(previewOut, /PREVIEW/)
   assert.ok(!existsSync(path.join(mockVaultRoot, 'projects', '.hermes.md')), 'dry-run wrote nothing')
@@ -184,12 +221,82 @@ try {
   runNode(
     [hermesSetup, '--vault-root', mockVaultRoot, '--compose', mockCompose, '--remote', 'myvault', '--apply'],
     REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
   )
   assert.ok(existsSync(path.join(mockVaultRoot, 'projects', '.hermes.md')), 'projects/.hermes.md created')
   assert.match(readFileSync(path.join(mockVaultRoot, 'projects', 'INDEX.md'), 'utf8'), /LegacyApp/)
   assert.match(readFileSync(path.join(mockVaultRoot, 'Personal', '.hermes.md'), 'utf8'), /\/vault\/projects\/INDEX\.md/)
-  assert.match(readFileSync(mockCompose, 'utf8'), /HERMES_WRITE_SAFE_ROOT=\/opt\/data:\/vault\/Personal:\/vault\/projects/)
+  assert.match(
+    readFileSync(mockCompose, 'utf8'),
+    /HERMES_WRITE_SAFE_ROOT="\/opt\/data:\/vault\/Personal:\/vault\/projects"/,
+    'quoted HERMES_WRITE_SAFE_ROOT preserved quotes cleanly',
+  )
   assert.ok(existsSync(`${mockCompose}.bak`), 'compose backup created')
+
+  // Verify idempotency: custom edits in projects/.hermes.md survive second --apply
+  const customProjectsRules = `${readFileSync(path.join(mockVaultRoot, 'projects', '.hermes.md'), 'utf8')}\n<!-- keep me -->\n`
+  writeFileSync(path.join(mockVaultRoot, 'projects', '.hermes.md'), customProjectsRules, 'utf8')
+  runNode(
+    [hermesSetup, '--vault-root', mockVaultRoot, '--compose', mockCompose, '--remote', 'myvault', '--apply'],
+    REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
+  )
+  assert.equal(readFileSync(path.join(mockVaultRoot, 'projects', '.hermes.md'), 'utf8'), customProjectsRules)
+
+  // Verify greenfield --packs vite-ts,hermes creates package.json without broken build AND registers Hermes projects.db
+  const greenViteRepo = path.join(sandbox, 'fresh-vite')
+  const greenVault = path.join(mockVaultRoot, 'projects', 'Fresh-Vite-Brain')
+  mkdirSync(greenViteRepo, { recursive: true })
+  const mockDb = path.join(sandbox, 'mock-projects.db')
+  spawnSync(
+    'python3',
+    [
+      '-c',
+      `import sqlite3; c=sqlite3.connect('${mockDb}'); c.executescript("CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT, icon TEXT, color TEXT, board_slug TEXT, primary_path TEXT, created_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0); CREATE TABLE project_folders (project_id TEXT NOT NULL, path TEXT NOT NULL, label TEXT, is_primary INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL, PRIMARY KEY (project_id, path));"); c.commit()`,
+    ],
+    { stdio: 'inherit' },
+  )
+
+  runNode(
+    [
+      INSTALLER,
+      '--target',
+      greenViteRepo,
+      '--name',
+      'Fresh Vite',
+      '--stage',
+      'seed',
+      '--packs',
+      'vite-ts,hermes',
+      '--brain',
+      greenVault,
+      '--init-vault',
+    ],
+    REPO_ROOT,
+    { SUPERVISION_HERMES_PROJECTS_DB: mockDb, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  )
+  const freshPkg = JSON.parse(readFileSync(path.join(greenViteRepo, 'package.json'), 'utf8'))
+  assert.ok(freshPkg.scripts['doc-lint'], 'greenfield vite-ts created package.json with scripts')
+  assert.ok(!freshPkg.scripts['verify:all'].includes('build'), 'verify:all omits build when no build script exists')
+
+  const dbCheck = spawnSync(
+    'python3',
+    ['-c', `import sqlite3; c=sqlite3.connect('${mockDb}'); print(c.execute("SELECT slug, name, primary_path FROM projects").fetchall())`],
+    { encoding: 'utf8' },
+  )
+  assert.match(dbCheck.stdout, /fresh-vite.*Fresh Vite/, 'Hermes projects.db auto-registered!')
+
+  // Verify re-running --init-vault preserves synced status in INDEX.md
+  runNode(['scripts/sync-notebook.mjs'], greenViteRepo)
+  runNode(['scripts/sync-notebook.mjs', '--init-vault'], greenViteRepo, {
+    SUPERVISION_HERMES_PROJECTS_DB: mockDb,
+    DOCKER_HOST: 'unix:///nonexistent.sock',
+  })
+  assert.match(
+    readFileSync(path.join(mockVaultRoot, 'projects', 'INDEX.md'), 'utf8'),
+    /Fresh Vite.*synced \(seed/,
+    're-running --init-vault preserved synced status',
+  )
 
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {

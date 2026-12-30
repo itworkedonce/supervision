@@ -29,6 +29,7 @@ function printHelp() {
       '  --compose <file>        Hermes compose YAML to check/update HERMES_WRITE_SAFE_ROOT',
       '  --remote <name>         rclone remote name pointing to vault-root (auto-detects)',
       '  --apply                 Apply changes (default is preview / --dry-run)',
+      '  --force                 Overwrite existing projects/.hermes.md when applying',
       '  --dry-run               Preview all planned actions without writing files (default)',
       '  -h, --help              Show this help message',
     ].join('\n'),
@@ -42,6 +43,7 @@ function parseArgs(argv) {
     compose: '',
     remote: '',
     apply: false,
+    force: false,
     help: false,
   }
   const next = (i, flag) => {
@@ -53,6 +55,7 @@ function parseArgs(argv) {
     const arg = argv[i]
     if (arg === '-h' || arg === '--help') opts.help = true
     else if (arg === '--apply') opts.apply = true
+    else if (arg === '--force') opts.force = true
     else if (arg === '--dry-run') opts.apply = false
     else if (arg === '--vault-root') {
       opts.vaultRoot = path.resolve(next(i, arg))
@@ -206,15 +209,23 @@ function main() {
   // 1. /vault/projects/ + .hermes.md + INDEX.md
   if (opts.apply) {
     mkdirSync(projectsDir, { recursive: true })
-    writeFileSync(projectsHermesMd, buildProjectsHermesMd(remoteName), 'utf8')
+    if (!existsSync(projectsHermesMd) || opts.force) {
+      writeFileSync(projectsHermesMd, buildProjectsHermesMd(remoteName), 'utf8')
+      console.log(`✔ Wrote: ${projectsHermesMd}`)
+    } else {
+      console.log(`✔ Exists (preserved): ${projectsHermesMd} (pass --force to overwrite)`)
+    }
     const existingIdx = existsSync(projectsIndexMd) ? readFileSync(projectsIndexMd, 'utf8') : null
     writeFileSync(projectsIndexMd, buildInitialIndex(remoteName, legacyBrains, existingIdx), 'utf8')
     console.log(`✔ Ready: ${projectsDir}`)
-    console.log(`✔ Wrote: ${projectsHermesMd}`)
     console.log(`✔ Wrote: ${projectsIndexMd}`)
   } else {
     console.log(`[plan] Ensure directory: ${projectsDir}`)
-    console.log(`[plan] Write: ${projectsHermesMd}`)
+    console.log(
+      existsSync(projectsHermesMd) && !opts.force
+        ? `[plan] Preserve existing: ${projectsHermesMd}`
+        : `[plan] Write: ${projectsHermesMd}`,
+    )
     console.log(`[plan] Write/update: ${projectsIndexMd}`)
   }
 
@@ -237,28 +248,32 @@ function main() {
     }
   }
 
-  // 3. Check / patch HERMES_WRITE_SAFE_ROOT in compose file
+  // 3. Check / patch HERMES_WRITE_SAFE_ROOT in compose file (supports KEY=VAL, KEY="VAL", and KEY: VAL)
   let needsContainerRestart = false
   if (composeFile && existsSync(composeFile)) {
     const yaml = readFileSync(composeFile, 'utf8')
-    const match = /(HERMES_WRITE_SAFE_ROOT=)([^\r\n]+)/.exec(yaml)
+    const match = /(HERMES_WRITE_SAFE_ROOT)(\s*[:=]\s*)(['"]?)([^\r\n'"]+)(\3)/.exec(yaml)
     if (!match) {
       console.log(`ℹ No HERMES_WRITE_SAFE_ROOT found in ${composeFile}.`)
-    } else if (match[2].split(':').includes('/vault/projects')) {
-      console.log(`✔ HERMES_WRITE_SAFE_ROOT already allows /vault/projects in ${composeFile}`)
     } else {
-      const updatedValue = `${match[2].trim()}:/vault/projects`
-      needsContainerRestart = true
-      if (opts.apply) {
-        copyFileSync(composeFile, `${composeFile}.bak`)
-        const patched = yaml.replace(match[0], `${match[1]}${updatedValue}`)
-        writeFileSync(composeFile, patched, 'utf8')
-        console.log(`✔ Patched ${composeFile} (backup saved to ${composeFile}.bak)`)
-        console.log(`  New value: ${match[1]}${updatedValue}`)
+      const [fullMatch, key, sep, quote, rawVal] = match
+      const cleanVal = rawVal.trim()
+      if (cleanVal.split(':').includes('/vault/projects')) {
+        console.log(`✔ HERMES_WRITE_SAFE_ROOT already allows /vault/projects in ${composeFile}`)
       } else {
-        console.log(`[plan] Patch HERMES_WRITE_SAFE_ROOT in ${composeFile}:`)
-        console.log(`  - ${match[0]}`)
-        console.log(`  + ${match[1]}${updatedValue}`)
+        const updatedLine = `${key}${sep}${quote}${cleanVal}:/vault/projects${quote}`
+        needsContainerRestart = true
+        if (opts.apply) {
+          copyFileSync(composeFile, `${composeFile}.bak`)
+          const patched = yaml.replace(fullMatch, updatedLine)
+          writeFileSync(composeFile, patched, 'utf8')
+          console.log(`✔ Patched ${composeFile} (backup saved to ${composeFile}.bak)`)
+          console.log(`  New value: ${updatedLine}`)
+        } else {
+          console.log(`[plan] Patch HERMES_WRITE_SAFE_ROOT in ${composeFile}:`)
+          console.log(`  - ${fullMatch}`)
+          console.log(`  + ${updatedLine}`)
+        }
       }
     }
   } else {
@@ -270,7 +285,10 @@ function main() {
   if (!opts.apply) {
     console.log('Nothing was modified yet. Run again with `--apply` to apply these changes.')
   } else if (needsContainerRestart) {
-    console.log('Next (one-time): redeploy/restart your Hermes container (e.g., in Coolify) so it picks up HERMES_WRITE_SAFE_ROOT.')
+    console.log(
+      'Next (one-time): redeploy/restart Hermes so it picks up HERMES_WRITE_SAFE_ROOT.\n' +
+        '  Note for Coolify users: if Coolify stores compose YAML in its web UI, also append `:/vault/projects` there before clicking Redeploy.',
+    )
   } else {
     console.log('All set! Hermes is ready to discover and create Project Brains under /vault/projects/.')
   }

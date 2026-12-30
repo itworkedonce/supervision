@@ -12,6 +12,7 @@
 // Configured via supervision.config.json and .env (SUPERVISION_BRAIN_TARGET).
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   existsSync,
@@ -40,14 +41,24 @@ function loadDotEnv() {
   if (!existsSync(envPath)) return
   const raw = readFileSync(envPath, 'utf8')
   for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim()
+    let trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
+    if (trimmed.startsWith('export ')) {
+      trimmed = trimmed.slice('export '.length).trim()
+    }
     const eqIdx = trimmed.indexOf('=')
     if (eqIdx <= 0) continue
     const key = trimmed.slice(0, eqIdx).trim()
     let val = trimmed.slice(eqIdx + 1).trim()
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1)
+    if (val.startsWith('"')) {
+      const endQuote = val.indexOf('"', 1)
+      val = endQuote > 0 ? val.slice(1, endQuote) : val.slice(1)
+    } else if (val.startsWith("'")) {
+      const endQuote = val.indexOf("'", 1)
+      val = endQuote > 0 ? val.slice(1, endQuote) : val.slice(1)
+    } else {
+      const commentIdx = val.search(/\s+#/)
+      if (commentIdx >= 0) val = val.slice(0, commentIdx).trim()
     }
     if (process.env[key] === undefined) {
       process.env[key] = val
@@ -69,20 +80,35 @@ function loadConfig() {
   return JSON.parse(readFileSync(configPath, 'utf8'))
 }
 
-function slugify(value) {
+function slugify(value, fallback = 'project') {
   return (
     String(value)
       .normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'project'
+      .replace(/^-+|-+$/g, '') || fallback
   )
 }
 
 function slugifyMarkdownFilename(rawName) {
   const base = rawName.replace(/\.md$/i, '')
-  return `${slugify(base) || 'proposal'}.md`
+  const ascii = base
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  const hadNonAscii = /[^\x20-\x7e]/.test(base)
+  if (!ascii) {
+    const hash = createHash('sha256').update(base).digest('hex').slice(0, 6)
+    return `proposal-${hash}.md`
+  }
+  if (hadNonAscii && ascii.length < 4) {
+    const hash = createHash('sha256').update(base).digest('hex').slice(0, 6)
+    return `${ascii}-${hash}.md`
+  }
+  return `${ascii}.md`
 }
 
 function resolveEnvTarget(config) {
@@ -697,6 +723,7 @@ views:
         - not:
             - file.inFolder("inbox/processed")
         - 'file.ext == "md"'
+        - 'file.name != "README.md"'
     order:
       - file.name
       - topic
@@ -708,6 +735,7 @@ views:
       and:
         - file.inFolder("inbox/processed")
         - 'file.ext == "md"'
+        - 'file.name != "README.md"'
     order:
       - file.name
       - topic
@@ -716,12 +744,15 @@ views:
 `
 
   const proposalTemplate = `---
-topic: <% tp.file.title.toLowerCase().replace(/\\s+/g, "-") %>
-date: <% tp.date.now("YYYY-MM-DD") %>
+topic: {{title}}
+date: {{date}}
 status: proposed
 ---
 
-# <% tp.file.title %>
+# {{title}}
+
+<!-- Works out of the box with Obsidian's built-in Templates core plugin.
+     If you use the Templater community plugin, you may replace {{title}} / {{date}} with tp.file.title / tp.date.now. -->
 
 ## Context
 Why this research was done and what problem or opportunity it addresses.
@@ -736,13 +767,19 @@ Concrete proposal, trade-offs, and rejected alternatives.
 - path/or/area — brief note on what changes or follows this decision.
 `
 
+  const stage = config.stage || 'seed'
+  const archLine =
+    stage === 'seed'
+      ? '- `02-architecture-and-contracts.md` _(appears automatically once this project reaches `active` stage)_'
+      : '- [[02-architecture-and-contracts]] — Architecture and contracts'
+
   const homeMd = `# ${projectName} — Project Brain
 
 Welcome to the dedicated Obsidian vault for **${projectName}**.
 
 ## Synced Repo Context (Read-Only)
 - [[01-constitution-and-rules]] — Working contract, guardrails, and rules
-- [[02-architecture-and-contracts]] — Architecture and contracts (appears once project reaches \`active\` stage)
+${archLine}
 - [[03-roadmap-and-active-plans]] — Current goals, milestones, and active plans
 - [[04-research-and-decisions]] — Adopted/proposed research notes and inbox protocol
 - [[05-project-map]] — Auto-generated folder and script overview
@@ -768,7 +805,14 @@ Welcome to the dedicated Obsidian vault for **${projectName}**.
   return files
 }
 
-function updateParentIndexContent(existingContent, projectName, vaultName, targetRaw, statusText = 'initialized') {
+function updateParentIndexContent(
+  existingContent,
+  projectName,
+  vaultName,
+  targetRaw,
+  statusText = 'initialized',
+  preserveSynced = false,
+) {
   const header = [
     '# Project Brains Index',
     '',
@@ -787,20 +831,27 @@ function updateParentIndexContent(existingContent, projectName, vaultName, targe
   const rowMarker = `\`${vaultName}/\``
   const existingIdx = lines.findIndex((l) => l.includes(rowMarker))
   if (existingIdx >= 0) {
+    if (preserveSynced && /synced\s*\(/i.test(lines[existingIdx])) {
+      return `${lines.join('\n')}\n`
+    }
     lines[existingIdx] = row
     return `${lines.join('\n')}\n`
   }
   return `${lines.join('\n')}\n${row}\n`
 }
 
-function updateParentIndex(transport, projectName, statusText) {
+function updateParentIndex(transport, projectName, statusText, preserveSynced = false) {
   if (!transport) return
   if (transport.kind === 'local') {
     const parentDir = path.dirname(transport.path)
     const vaultName = path.basename(transport.path)
     const indexPath = path.join(parentDir, 'INDEX.md')
     const existing = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : null
-    writeFileSync(indexPath, updateParentIndexContent(existing, projectName, vaultName, transport.raw, statusText), 'utf8')
+    writeFileSync(
+      indexPath,
+      updateParentIndexContent(existing, projectName, vaultName, transport.raw, statusText, preserveSynced),
+      'utf8',
+    )
     console.log(`  updated: ${indexPath}`)
     return
   }
@@ -818,7 +869,7 @@ function updateParentIndex(transport, projectName, statusText) {
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const existing = cat.status === 0 ? cat.stdout : null
-  const updated = updateParentIndexContent(existing, projectName, vaultName, transport.remote, statusText)
+  const updated = updateParentIndexContent(existing, projectName, vaultName, transport.remote, statusText, preserveSynced)
   const tmpDir = mkdtempSync(path.join(tmpdir(), 'supervision-idx-'))
   try {
     const tmpIndex = path.join(tmpDir, 'INDEX.md')
@@ -833,6 +884,89 @@ function updateParentIndex(transport, projectName, statusText) {
   } finally {
     rmSync(tmpDir, { recursive: true, force: true })
   }
+}
+
+// Auto-register the project in Hermes's projects.db (Docker container or local DB) when hermes pack is enabled
+function registerHermesProject(config, transport, dryRun) {
+  const isHermes = Boolean(config.brain?.hermes || (Array.isArray(config.packs) && config.packs.includes('hermes')))
+  if (!isHermes) return
+
+  const projectName = config.projectName || path.basename(REPO_ROOT)
+  const slug = config.slug || slugify(projectName)
+  const vaultPath =
+    config.brain?.vaultPathLabel ||
+    config.brain?.hermesVaultPath ||
+    (transport.kind === 'rclone'
+      ? `/vault/${transport.remote.slice(transport.remote.indexOf(':') + 1).replace(/^\/+/, '')}`
+      : transport.path)
+  const description = `${projectName} brain: specs, inbox briefs, research notes`
+
+  if (dryRun) {
+    console.log(`  [dry-run] Would register Hermes dashboard project "${projectName}" (${slug}) -> ${vaultPath}`)
+    return
+  }
+
+  const pyScript = [
+    'import sqlite3, time, secrets, sys',
+    'db_path, slug, name, desc, vault_path = sys.argv[1:6]',
+    'conn = sqlite3.connect(db_path)',
+    'cur = conn.cursor()',
+    'row = cur.execute("SELECT id, primary_path FROM projects WHERE slug = ?", (slug,)).fetchone()',
+    'now = int(time.time())',
+    'if row:',
+    '    print(f"exists:{row[0]}")',
+    'else:',
+    '    pid = "p_" + secrets.token_hex(4)',
+    '    cur.execute("INSERT INTO projects (id, slug, name, description, icon, color, board_slug, primary_path, created_at, archived) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, 0)", (pid, slug, name, desc, vault_path, now))',
+    '    cur.execute("INSERT OR IGNORE INTO project_folders (project_id, path, label, is_primary, added_at) VALUES (?, ?, NULL, 1, ?)", (pid, vault_path, now))',
+    '    conn.commit()',
+    '    print(f"created:{pid}")',
+  ].join('\n')
+
+  // 1. Check for a running Hermes Docker container
+  const ps = spawnSync('docker', ['ps', '--format', '{{.Names}}\t{{.Image}}'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (!ps.error && ps.status === 0) {
+    const line = ps.stdout
+      .split(/\r?\n/)
+      .find((l) => /hermes-agent/i.test(l) || /^hermes/i.test(l.split('\t')[0] || ''))
+    if (line) {
+      const container = line.split('\t')[0].trim()
+      const reg = spawnSync(
+        'docker',
+        ['exec', '-u', 'hermes', container, 'python3', '-c', pyScript, '/opt/data/projects.db', slug, projectName, description, vaultPath],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+      )
+      if (!reg.error && reg.status === 0) {
+        const status = reg.stdout.trim()
+        console.log(`  hermes project (${container}): ${status} -> ${vaultPath}`)
+        return
+      }
+    }
+  }
+
+  // 2. Fallback: check local Hermes projects.db (native non-Docker install or test override)
+  const localDbCandidates = [
+    process.env.SUPERVISION_HERMES_PROJECTS_DB,
+    process.env.HERMES_HOME ? path.join(process.env.HERMES_HOME, 'projects.db') : null,
+    path.join(homedir(), '.hermes', 'projects.db'),
+  ].filter(Boolean)
+
+  for (const dbPath of localDbCandidates) {
+    if (!existsSync(dbPath)) continue
+    const reg = spawnSync('python3', ['-c', pyScript, dbPath, slug, projectName, description, vaultPath], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    if (!reg.error && reg.status === 0) {
+      console.log(`  hermes project (${dbPath}): ${reg.stdout.trim()} -> ${vaultPath}`)
+      return
+    }
+  }
+
+  console.log('  hermes project: skipped (no local Hermes container or projects.db detected on this machine)')
 }
 
 function initVault(transport, dryRun, registerIndex, config) {
@@ -870,9 +1004,10 @@ function initVault(transport, dryRun, registerIndex, config) {
     }
 
     if (registerIndex) {
-      updateParentIndex(transport, projectName, 'initialized')
+      updateParentIndex(transport, projectName, 'initialized', true)
     }
 
+    registerHermesProject(config, transport, dryRun)
     console.log(`Vault initialized at ${transport.path}`)
     return 0
   }
@@ -911,9 +1046,10 @@ function initVault(transport, dryRun, registerIndex, config) {
     }
 
     if (registerIndex) {
-      updateParentIndex(transport, projectName, 'initialized')
+      updateParentIndex(transport, projectName, 'initialized', true)
     }
 
+    registerHermesProject(config, transport, dryRun)
     console.log(`Remote vault initialized at ${transport.remote}`)
     return 0
   } finally {
@@ -922,6 +1058,63 @@ function initVault(transport, dryRun, registerIndex, config) {
 }
 
 // ---------------- Inbound Pull (--pull) ----------------
+
+function extractFrontmatterStatus(markdown) {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)
+  if (!fm) return ''
+  const match = /^status:\s*(.+)$/m.exec(fm[1])
+  return match ? match[1].replace(/^['"]|['"]$/g, '').trim().toLowerCase() : ''
+}
+
+function resolveCollisionSafeResearchPath(researchDir, preferredName) {
+  const base = preferredName.replace(/\.md$/i, '')
+  const stamp = new Date().toISOString().slice(0, 10)
+  let candidate = `${base}-${stamp}.md`
+  let n = 2
+  while (existsSync(path.join(researchDir, candidate))) {
+    candidate = `${base}-${stamp}-${n}.md`
+    n += 1
+  }
+  return candidate
+}
+
+function buildArchiveFilename(rawName, existingSet) {
+  if (!existingSet.has(rawName)) return rawName
+  const extMatch = /\.md$/i.exec(rawName)
+  const ext = extMatch ? extMatch[0] : '.md'
+  const base = extMatch ? rawName.slice(0, -ext.length) : rawName
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-')
+  let candidate = `${base}-${stamp}${ext}`
+  let n = 2
+  while (existingSet.has(candidate)) {
+    candidate = `${base}-${stamp}-${n}${ext}`
+    n += 1
+  }
+  return candidate
+}
+
+function writeProposalSafely(researchDir, preferredName, incoming, buckets) {
+  const targetPath = path.join(researchDir, preferredName)
+  const relTarget = `docs/research/${preferredName}`
+
+  if (!existsSync(targetPath)) {
+    writeFileSync(targetPath, incoming, 'utf8')
+    buckets.added.push(relTarget)
+    return
+  }
+
+  const existing = readFileSync(targetPath, 'utf8')
+  if (existing === incoming) {
+    buckets.unchanged.push(relTarget)
+    return
+  }
+
+  // Never overwrite an existing differing research note (especially adopted/superseded docs)
+  const existingStatus = extractFrontmatterStatus(existing) || 'existing'
+  const safeName = resolveCollisionSafeResearchPath(researchDir, preferredName)
+  writeFileSync(path.join(researchDir, safeName), incoming, 'utf8')
+  buckets.conflicts.push(`docs/research/${safeName} (preserved ${existingStatus} ${relTarget})`)
+}
 
 function pullFromInbox(transport, dryRun, config) {
   if (!transport) {
@@ -960,34 +1153,28 @@ function pullFromInbox(transport, dryRun, config) {
 
     const processedDir = path.join(inboxDir, 'processed')
     mkdirSync(processedDir, { recursive: true })
+    const existingArchived = new Set(readdirSync(processedDir))
 
-    const added = []
-    const updated = []
-    const unchanged = []
+    const buckets = { added: [], conflicts: [], unchanged: [] }
+    const archived = []
 
     for (const rawName of pulled) {
       const targetName = slugifyMarkdownFilename(rawName)
-      const targetPath = path.join(researchDir, targetName)
       const incoming = `${readFileSync(path.join(inboxDir, rawName), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`
-      const relTarget = `docs/research/${targetName}`
+      writeProposalSafely(researchDir, targetName, incoming, buckets)
 
-      if (!existsSync(targetPath)) {
-        writeFileSync(targetPath, incoming, 'utf8')
-        added.push(relTarget)
-      } else if (readFileSync(targetPath, 'utf8') !== incoming) {
-        writeFileSync(targetPath, incoming, 'utf8')
-        updated.push(relTarget)
-      } else {
-        unchanged.push(relTarget)
-      }
-      renameSync(path.join(inboxDir, rawName), path.join(processedDir, rawName))
+      const archiveName = buildArchiveFilename(rawName, existingArchived)
+      existingArchived.add(archiveName)
+      renameSync(path.join(inboxDir, rawName), path.join(processedDir, archiveName))
+      archived.push(archiveName === rawName ? rawName : `${rawName} -> ${archiveName}`)
     }
 
-    if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
-    if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
-    if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
-    console.log(`  ARCHIVED (${pulled.length}): ${pulled.join(', ')} -> ${processedDir}/`)
-    if (added.length > 0 || updated.length > 0) {
+    if (buckets.added.length > 0) console.log(`  NEW (${buckets.added.length}): ${buckets.added.join(', ')}`)
+    if (buckets.conflicts.length > 0)
+      console.log(`  CONFLICT-SAFE (${buckets.conflicts.length}): ${buckets.conflicts.join('; ')}`)
+    if (buckets.unchanged.length > 0) console.log(`  UNCHANGED (${buckets.unchanged.length}): ${buckets.unchanged.join(', ')}`)
+    console.log(`  ARCHIVED (${archived.length}): ${archived.join(', ')} -> ${processedDir}/`)
+    if (buckets.added.length > 0 || buckets.conflicts.length > 0) {
       console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `node scripts/doc-lint.mjs`.')
     }
     return 0
@@ -1002,12 +1189,13 @@ function pullFromInbox(transport, dryRun, config) {
 
   const inboxRemote = `${transport.remote}/inbox`
   const driveExportArgs = isGoogleDriveRemote(transport.remote) ? ['--drive-export-formats', 'md'] : []
+  const mdInclude = '*.[mM][dD]'
 
   if (dryRun) {
     console.log(`Checking inbox at ${inboxRemote} (dry run)...`)
     const list = spawnSync(
       'rclone',
-      ['lsf', inboxRemote, '--max-depth', '1', '--files-only', ...driveExportArgs, '--include', '*.md'],
+      ['lsf', inboxRemote, '--max-depth', '1', '--files-only', ...driveExportArgs, '--include', mdInclude],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     )
     if (list.error || list.status !== 0) {
@@ -1023,7 +1211,7 @@ function pullFromInbox(transport, dryRun, config) {
     const entries = list.stdout
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => l.endsWith('.md') && l.toLowerCase() !== 'readme.md')
+      .filter((l) => l.toLowerCase().endsWith('.md') && l.toLowerCase() !== 'readme.md')
 
     if (entries.length === 0) {
       console.log(`No proposals found in ${inboxRemote}.`)
@@ -1041,7 +1229,7 @@ function pullFromInbox(transport, dryRun, config) {
     console.log(`Pulling proposals from ${inboxRemote} into docs/research/...`)
     const pull = spawnSync(
       'rclone',
-      ['copy', inboxRemote, stageDir, '--max-depth', '1', ...driveExportArgs, '--include', '*.md'],
+      ['copy', inboxRemote, stageDir, '--max-depth', '1', ...driveExportArgs, '--include', mdInclude],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     )
     if (pull.error || pull.status !== 0) {
@@ -1064,25 +1252,11 @@ function pullFromInbox(transport, dryRun, config) {
       return 0
     }
 
-    const added = []
-    const updated = []
-    const unchanged = []
-
+    const buckets = { added: [], conflicts: [], unchanged: [] }
     for (const rawName of pulled) {
       const targetName = slugifyMarkdownFilename(rawName)
-      const targetPath = path.join(researchDir, targetName)
       const incoming = `${readFileSync(path.join(stageDir, rawName), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`
-      const relTarget = `docs/research/${targetName}`
-
-      if (!existsSync(targetPath)) {
-        writeFileSync(targetPath, incoming, 'utf8')
-        added.push(relTarget)
-      } else if (readFileSync(targetPath, 'utf8') !== incoming) {
-        writeFileSync(targetPath, incoming, 'utf8')
-        updated.push(relTarget)
-      } else {
-        unchanged.push(relTarget)
-      }
+      writeProposalSafely(researchDir, targetName, incoming, buckets)
     }
 
     const processedRemote = `${inboxRemote}/processed`
@@ -1094,24 +1268,40 @@ function pullFromInbox(transport, dryRun, config) {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     if (mk.status === 0) {
+      const listProcessed = spawnSync('rclone', ['lsf', processedRemote, '--max-depth', '1', '--files-only'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const existingArchived = new Set(
+        listProcessed.status === 0
+          ? listProcessed.stdout
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean)
+          : [],
+      )
+
       for (const rawName of pulled) {
-        const mv = spawnSync('rclone', ['moveto', `${inboxRemote}/${rawName}`, `${processedRemote}/${rawName}`], {
+        const archiveName = buildArchiveFilename(rawName, existingArchived)
+        existingArchived.add(archiveName)
+        const mv = spawnSync('rclone', ['moveto', `${inboxRemote}/${rawName}`, `${processedRemote}/${archiveName}`], {
           encoding: 'utf8',
           stdio: ['ignore', 'pipe', 'pipe'],
         })
-        if (mv.status === 0) archived.push(rawName)
+        if (mv.status === 0) archived.push(archiveName === rawName ? rawName : `${rawName} -> ${archiveName}`)
         else archiveFailed.push(`${rawName} (${mv.stderr?.trim() || `exit ${mv.status ?? 1}`})`)
       }
     } else {
       console.warn(`Warning: could not create ${processedRemote}`)
     }
 
-    if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
-    if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
-    if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
+    if (buckets.added.length > 0) console.log(`  NEW (${buckets.added.length}): ${buckets.added.join(', ')}`)
+    if (buckets.conflicts.length > 0)
+      console.log(`  CONFLICT-SAFE (${buckets.conflicts.length}): ${buckets.conflicts.join('; ')}`)
+    if (buckets.unchanged.length > 0) console.log(`  UNCHANGED (${buckets.unchanged.length}): ${buckets.unchanged.join(', ')}`)
     if (archived.length > 0) console.log(`  ARCHIVED (${archived.length}): ${archived.join(', ')} -> ${processedRemote}/`)
     if (archiveFailed.length > 0) console.warn(`  ARCHIVE FAILED: ${archiveFailed.join(', ')}`)
-    if (added.length > 0 || updated.length > 0) {
+    if (buckets.added.length > 0 || buckets.conflicts.length > 0) {
       console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `node scripts/doc-lint.mjs`.')
     }
     return 0
