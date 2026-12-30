@@ -16,7 +16,7 @@
 //   --warn-only | DOCLINT_WARN_ONLY=1
 //                                  run every rule, print errors, still exit 0
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -319,6 +319,80 @@ function checkRepoHygiene(dir) {
 }
 
 checkRepoHygiene(ROOT)
+
+// ---------------- Rule 6: Smart Non-Blocking Nudges ----------------
+
+const ENABLE_NUDGES = lintCfg.nudges !== false
+if (ENABLE_NUDGES) {
+  const SOURCE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|vue|svelte|css|html)$/i
+  const NUDGE_SKIP_DIRS = new Set([...SKIP_WALK_DIRS, '.agents', '.husky', '.github', 'scripts', 'docs'])
+
+  function countSourceFiles(dir, limit = 50) {
+    let count = 0
+    const entries = readdirSync(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (count >= limit) return count
+      if (entry.isDirectory()) {
+        if (NUDGE_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue
+        count += countSourceFiles(join(dir, entry.name), limit - count)
+      } else if (entry.isFile() && SOURCE_EXT_RE.test(entry.name)) {
+        // Ignore root config files (e.g. commitlint.config.js) so a fresh vite-ts pack stays quiet
+        if (dir === ROOT && /(?:config|rc)\.[cm]?js$/i.test(entry.name)) continue
+        count += 1
+      }
+    }
+    return count
+  }
+
+  function newestMtimeMs(relPaths) {
+    let latest = 0
+    const walk = (absPath) => {
+      if (!existsSync(absPath)) return
+      const st = statSync(absPath)
+      if (st.isDirectory()) {
+        for (const entry of readdirSync(absPath, { withFileTypes: true })) {
+          walk(join(absPath, entry.name))
+        }
+      } else if (st.isFile() && absPath.endsWith('.md')) {
+        if (st.mtimeMs > latest) latest = st.mtimeMs
+      }
+    }
+    for (const rel of relPaths) walk(join(ROOT, rel))
+    return latest
+  }
+
+  const sourceFileCount = countSourceFiles(ROOT)
+  const seedThreshold = Number(lintCfg.seedPromotionThreshold ?? 5)
+
+  // Nudge A: Seed -> Active graduation once real source code exists
+  if (stage === 'seed' && sourceFileCount >= seedThreshold) {
+    warn(
+      `Project is at stage="seed" with real source code (${sourceFileCount} file(s)) — once structure settles, consider promoting to stage="active" (docs/ARCHITECTURE.md + .agents/rules/architecture.md).`,
+    )
+  }
+
+  // Nudge B: Starter placeholders left behind once real source code exists
+  if (sourceFileCount >= 1) {
+    if (agentsMd && (agentsMd.includes('_(Tailor during install') || agentsMd.includes('Describe what this project builds or explores'))) {
+      warn('AGENTS.md still has starter placeholder text — update Project Map now that code exists.')
+    }
+    const roadmapMd = readIfExists(join(ROOT, 'docs/ROADMAP.md'))
+    if (roadmapMd && roadmapMd.includes('_What is the immediate goal or milestone right now?_')) {
+      warn('docs/ROADMAP.md still has starter placeholder text — record your current focus or milestone.')
+    }
+  }
+
+  // Nudge C: Stale Project Brain bundle (docs/rules modified after last sync)
+  const bundleProbe = join(ROOT, '.notebook-bundle', '01-constitution-and-rules.md')
+  if (existsSync(bundleProbe)) {
+    const bundleMtime = statSync(bundleProbe).mtimeMs
+    const docsMtime = newestMtimeMs(['AGENTS.md', '.agents/rules', 'docs'])
+    if (docsMtime - bundleMtime > 1000) {
+      const syncCmd = config.brain?.syncCommand || 'node scripts/sync-notebook.mjs'
+      warn(`Docs/rules changed since last Project Brain sync — run \`${syncCmd}\` to refresh Obsidian.`)
+    }
+  }
+}
 
 // ---------------- Report ----------------
 

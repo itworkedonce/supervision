@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -297,6 +297,41 @@ try {
     /Fresh Vite.*synced \(seed/,
     're-running --init-vault preserved synced status',
   )
+
+  // ---------------- Test 5: Smart non-blocking nudges in doc-lint.mjs ----------------
+  console.log('5. Testing smart non-blocking nudges (seed->active, placeholders, stale brain)...')
+  const nudgeRepo = path.join(sandbox, 'nudge-test')
+  mkdirSync(nudgeRepo, { recursive: true })
+  runNode([INSTALLER, '--target', nudgeRepo, '--name', 'Nudge Test', '--stage', 'seed'], REPO_ROOT, {
+    DOCKER_HOST: 'unix:///nonexistent.sock',
+  })
+
+  // Fresh empty seed repo should have 0 warnings (no noise on Day 0)
+  const freshLint = runNode(['scripts/doc-lint.mjs'], nudgeRepo)
+  assert.match(freshLint, /doc-lint passed \(stage=seed, 0 warning\(s\)\)/)
+
+  // Add 5 real source files -> should warn on seed->active AND unfilled placeholders (still exit 0)
+  mkdirSync(path.join(nudgeRepo, 'src'), { recursive: true })
+  for (let i = 1; i <= 5; i += 1) {
+    writeFileSync(path.join(nudgeRepo, 'src', `mod${i}.ts`), `export const n = ${i}\n`, 'utf8')
+  }
+  const grownLint = runNode(['scripts/doc-lint.mjs'], nudgeRepo)
+  assert.match(grownLint, /consider promoting to stage="active"/)
+  assert.match(grownLint, /AGENTS\.md still has starter placeholder text/)
+  assert.match(grownLint, /docs\/ROADMAP\.md still has starter placeholder text/)
+
+  // Build bundle, then backdate bundle by 10s so docs appear newer -> stale brain warning fires
+  runNode(['scripts/sync-notebook.mjs', '--dry-run'], nudgeRepo)
+  const probe = path.join(nudgeRepo, '.notebook-bundle', '01-constitution-and-rules.md')
+  const past = new Date(Date.now() - 10_000)
+  utimesSync(probe, past, past)
+  const staleLint = runNode(['scripts/doc-lint.mjs'], nudgeRepo)
+  assert.match(staleLint, /Docs\/rules changed since last Project Brain sync/)
+
+  // Re-sync refreshes bundle timestamp -> stale brain warning clears
+  runNode(['scripts/sync-notebook.mjs', '--dry-run'], nudgeRepo)
+  const freshSyncedLint = runNode(['scripts/doc-lint.mjs'], nudgeRepo)
+  assert.ok(!freshSyncedLint.includes('Docs/rules changed since last Project Brain sync'))
 
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {
