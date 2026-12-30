@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// tests/smoke.test.mjs — End-to-end verification of `supervision` installer,
+// doc-lint, sync-notebook (seed/active/pull/init-vault), packs, and --upgrade.
+
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const REPO_ROOT = path.resolve(path.dirname(__filename), '..')
+const INSTALLER = path.join(REPO_ROOT, 'bin', 'install.mjs')
+
+function runNode(args, cwd) {
+  const res = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' })
+  if (res.status !== 0) {
+    throw new Error(
+      `Command failed (exit ${res.status}): node ${args.join(' ')}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}`,
+    )
+  }
+  return res.stdout
+}
+
+const sandbox = mkdtempSync(path.join(tmpdir(), 'supervision-smoke-'))
+try {
+  // ---------------- Test 1: Greenfield non-tech `seed` project + Local Obsidian Vault ----------------
+  console.log('1. Testing seed (non-tech) install + local Obsidian vault init/sync/pull...')
+  const seedRepo = path.join(sandbox, 'creative-book')
+  const vaultsRoot = path.join(sandbox, 'obsidian-vaults', 'projects')
+  const seedVault = path.join(vaultsRoot, 'Creative-Book-Brain')
+  mkdirSync(seedRepo, { recursive: true })
+
+  runNode(
+    [
+      INSTALLER,
+      '--target',
+      seedRepo,
+      '--name',
+      'Creative Book',
+      '--stage',
+      'seed',
+      '--brain',
+      seedVault,
+      '--init-vault',
+    ],
+    REPO_ROOT,
+  )
+
+  assert.ok(existsSync(path.join(seedRepo, 'AGENTS.md')), 'AGENTS.md created')
+  assert.equal(readFileSync(path.join(seedRepo, 'CLAUDE.md'), 'utf8').trim(), '@AGENTS.md')
+  assert.ok(!existsSync(path.join(seedRepo, 'docs', 'ARCHITECTURE.md')), 'seed omits ARCHITECTURE.md')
+  assert.ok(existsSync(path.join(seedVault, '.hermes.md')), 'vault .hermes.md created')
+  assert.ok(existsSync(path.join(seedVault, 'Proposals.base')), 'vault Proposals.base created')
+  assert.ok(existsSync(path.join(seedVault, 'notes', 'Proposal Template.md')), 'vault Proposal Template.md created')
+  assert.ok(existsSync(path.join(seedVault, 'HOME.md')), 'vault HOME.md created')
+  assert.ok(existsSync(path.join(vaultsRoot, 'INDEX.md')), 'parent projects/INDEX.md created')
+  assert.match(readFileSync(path.join(vaultsRoot, 'INDEX.md'), 'utf8'), /Creative Book/)
+
+  // Run doc-lint on seed project
+  const seedLintOut = runNode(['scripts/doc-lint.mjs'], seedRepo)
+  assert.match(seedLintOut, /doc-lint passed \(stage=seed/)
+
+  // Run outbound sync -> local vault
+  runNode(['scripts/sync-notebook.mjs'], seedRepo)
+  assert.ok(existsSync(path.join(seedVault, '01-constitution-and-rules.md')), '01 bundle synced')
+  assert.ok(!existsSync(path.join(seedVault, '02-architecture-and-contracts.md')), '02 omitted at seed stage')
+  assert.ok(existsSync(path.join(seedVault, '03-roadmap-and-active-plans.md')), '03 bundle synced')
+  assert.ok(existsSync(path.join(seedVault, '04-research-and-decisions.md')), '04 bundle synced')
+  assert.ok(existsSync(path.join(seedVault, '05-project-map.md')), '05 bundle synced')
+
+  // Simulate Hermes dropping a proposal in inbox/, then pull it into repo
+  writeFileSync(
+    path.join(seedVault, 'inbox', 'Chapter Outline Idea.md'),
+    '---\ntopic: chapter-outline-idea\ndate: 2026-12-30\nstatus: proposed\n---\n\n# Chapter Outline\n',
+    'utf8',
+  )
+  const pullOut = runNode(['scripts/sync-notebook.mjs', '--pull'], seedRepo)
+  assert.match(pullOut, /NEW \(1\): docs\/research\/chapter-outline-idea\.md/)
+  assert.ok(existsSync(path.join(seedRepo, 'docs', 'research', 'chapter-outline-idea.md')))
+  assert.ok(existsSync(path.join(seedVault, 'inbox', 'processed', 'Chapter Outline Idea.md')))
+  assert.ok(!existsSync(path.join(seedVault, 'inbox', 'Chapter Outline Idea.md')))
+
+  // ---------------- Test 2: Existing `active` Vite + TS repo with packs + safe upgrade ----------------
+  console.log('2. Testing active Vite+TS install with packs + non-destructive merge + --upgrade...')
+  const viteRepo = path.join(sandbox, 'my-vite-app')
+  const viteVault = path.join(vaultsRoot, 'My-Vite-App-Brain')
+  mkdirSync(path.join(viteRepo, 'src'), { recursive: true })
+  writeFileSync(
+    path.join(viteRepo, 'package.json'),
+    JSON.stringify({ name: 'my-vite-app', scripts: { dev: 'vite', build: 'vite build' } }, null, 2),
+    'utf8',
+  )
+  writeFileSync(path.join(viteRepo, 'bun.lock'), '', 'utf8')
+
+  runNode(
+    [
+      INSTALLER,
+      '--target',
+      viteRepo,
+      '--name',
+      'My Vite App',
+      '--stage',
+      'active',
+      '--packs',
+      'vite-ts,visual-audit,upstream-audit,github-ci',
+      '--brain',
+      viteVault,
+      '--init-vault',
+    ],
+    REPO_ROOT,
+  )
+
+  const mergedPkg = JSON.parse(readFileSync(path.join(viteRepo, 'package.json'), 'utf8'))
+  assert.equal(mergedPkg.scripts.dev, 'vite', 'existing script preserved')
+  assert.ok(mergedPkg.scripts['doc-lint'], 'doc-lint script added')
+  assert.ok(mergedPkg.scripts['verify:fast'].includes('bun run'), 'bun runner detected')
+  assert.ok(mergedPkg.scripts['upstream:check'], 'upstream-audit script added')
+  assert.ok(existsSync(path.join(viteRepo, '.oxlintrc.json')), 'vite-ts pack installed')
+  assert.ok(existsSync(path.join(viteRepo, '.agents', 'skills', 'visual-audit', 'SKILL.md')))
+  assert.ok(existsSync(path.join(viteRepo, '.github', 'workflows', 'supervision-ci.yml')))
+  assert.match(readFileSync(path.join(viteRepo, '.husky', 'pre-commit'), 'utf8'), /bunx lint-staged/)
+
+  const activeLintOut = runNode(['scripts/doc-lint.mjs'], viteRepo)
+  assert.match(activeLintOut, /doc-lint passed \(stage=active/)
+
+  runNode(['scripts/sync-notebook.mjs'], viteRepo)
+  assert.ok(existsSync(path.join(viteVault, '02-architecture-and-contracts.md')), '02 included at active stage')
+
+  // Verify --upgrade refreshes engine scripts without touching customized AGENTS.md
+  const customAgents = `${readFileSync(path.join(viteRepo, 'AGENTS.md'), 'utf8')}\n<!-- custom user line -->\n`
+  writeFileSync(path.join(viteRepo, 'AGENTS.md'), customAgents, 'utf8')
+  writeFileSync(path.join(viteRepo, 'scripts', 'doc-lint.mjs'), '// stale engine script\n', 'utf8')
+
+  runNode([INSTALLER, '--target', viteRepo, '--upgrade'], REPO_ROOT)
+  assert.equal(readFileSync(path.join(viteRepo, 'AGENTS.md'), 'utf8'), customAgents, 'AGENTS.md preserved on upgrade')
+  assert.match(readFileSync(path.join(viteRepo, 'scripts', 'doc-lint.mjs'), 'utf8'), /managed by supervision/)
+
+  // ---------------- Test 3: Python / ComfyUI pack ----------------
+  console.log('3. Testing python pack install (ComfyUI custom node style)...')
+  const pyRepo = path.join(sandbox, 'comfyui-my-nodes')
+  mkdirSync(pyRepo, { recursive: true })
+  writeFileSync(path.join(pyRepo, '__init__.py'), 'NODE_CLASS_MAPPINGS = {}\n', 'utf8')
+
+  runNode(
+    [INSTALLER, '--target', pyRepo, '--name', 'ComfyUI My Nodes', '--stage', 'seed', '--packs', 'python'],
+    REPO_ROOT,
+  )
+  assert.ok(existsSync(path.join(pyRepo, 'Makefile')), 'python Makefile installed')
+  assert.ok(existsSync(path.join(pyRepo, '.agents', 'rules', 'python.md')), 'python rules installed')
+  const pyLintOut = runNode(['scripts/doc-lint.mjs'], pyRepo)
+  assert.match(pyLintOut, /doc-lint passed \(stage=seed/)
+
+  // Verify parent INDEX.md registered BOTH projects cleanly
+  const parentIndex = readFileSync(path.join(vaultsRoot, 'INDEX.md'), 'utf8')
+  assert.match(parentIndex, /Creative Book/)
+  assert.match(parentIndex, /My Vite App/)
+
+  console.log('\nALL SMOKE TESTS PASSED!')
+} finally {
+  rmSync(sandbox, { recursive: true, force: true })
+}

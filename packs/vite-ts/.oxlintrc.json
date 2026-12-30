@@ -1,0 +1,18 @@
+{
+  "plugins": ["typescript", "unicorn"],
+  "ignorePatterns": ["dist/", "build/", "node_modules/", ".notebook-bundle/"],
+  "rules": {
+    "no-debugger": "error",
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/prefer-as-const": "error"
+  }
+}

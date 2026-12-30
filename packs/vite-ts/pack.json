@@ -1,0 +1,27 @@
+{
+  "name": "vite-ts",
+  "description": "Vite + TypeScript guardrails: oxlint, prettier, commitlint, husky, lint-staged, and verify:fast / verify:all scripts.",
+  "recommendedDevDependencies": [
+    "oxlint",
+    "prettier",
+    "husky",
+    "lint-staged",
+    "@commitlint/cli",
+    "@commitlint/config-conventional"
+  ],
+  "scripts": {
+    "doc-lint": "node scripts/doc-lint.mjs",
+    "brain:sync": "node scripts/sync-notebook.mjs",
+    "brain:pull": "node scripts/sync-notebook.mjs --pull",
+    "brain:init": "node scripts/sync-notebook.mjs --init-vault",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "oxlint --deny-warnings .",
+    "verify:fast": "npm run doc-lint && npm run lint",
+    "verify:all": "npm run verify:fast && npm run format:check && npm run build"
+  },
+  "lintStaged": {
+    "*.{ts,tsx,js,jsx,mjs}": ["oxlint --deny-warnings", "prettier --write"],
+    "*.{json,css,md,html}": ["prettier --write"]
+  }
+}

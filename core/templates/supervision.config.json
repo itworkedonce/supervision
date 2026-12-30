@@ -1,0 +1,29 @@
+{
+  "template": "supervision",
+  "templateVersion": "0.1.0",
+  "projectName": "{{PROJECT_NAME}}",
+  "slug": "{{PROJECT_SLUG}}",
+  "stage": "{{STAGE}}",
+  "packs": [],
+  "lint": {
+    "agentsMdMaxLines": 120,
+    "skillMdMaxLines": 500,
+    "requireClaudePointer": true,
+    "checkSubdirIndexCoverage": true,
+    "forbiddenPaths": [],
+    "skipWalkDirs": []
+  },
+  "brain": {
+    "envVar": "SUPERVISION_BRAIN_TARGET",
+    "hermesVaultPath": "{{HERMES_VAULT_PATH}}",
+    "registerParentIndex": true,
+    "syncCommand": "{{SYNC_CMD}}",
+    "pullCommand": "{{PULL_CMD}}",
+    "repoMapDirs": [],
+    "bundles": {
+      "extraConstitutionFiles": [],
+      "contractFiles": [],
+      "auditExcerpts": []
+    }
+  }
+}

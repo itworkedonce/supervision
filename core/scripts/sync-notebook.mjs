@@ -1,0 +1,1127 @@
+#!/usr/bin/env node
+// scripts/sync-notebook.mjs (managed by supervision)
+//
+// Bidirectional Project Brain sync between this repository and an Obsidian vault.
+// Supports TWO transports automatically based on target format:
+//   1. Local filesystem path:  /path/to/MyProject-Brain  or  ~/Obsidian/MyProject-Brain
+//      (Zero dependencies — works with Obsidian Sync, iCloud, Syncthing, Dropbox, or local mounts)
+//   2. rclone remote:          myremote:projects/MyProject-Brain
+//      (Works with WebDAV, Google Drive, S3, local rclone aliases, etc.)
+//
+// Zero external dependencies; portable node:* imports only (Node 20+ and Bun).
+// Configured via supervision.config.json and .env (SUPERVISION_BRAIN_TARGET).
+
+import { spawnSync } from 'node:child_process'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+const __filename = fileURLToPath(import.meta.url)
+const SCRIPT_DIR = path.dirname(__filename)
+const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
+const DEFAULT_OUT_DIR = path.join(REPO_ROOT, '.notebook-bundle')
+
+// Load simple KEY=VALUE pairs from .env without overwriting existing process.env
+function loadDotEnv() {
+  const envPath = path.join(REPO_ROOT, '.env')
+  if (!existsSync(envPath)) return
+  const raw = readFileSync(envPath, 'utf8')
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx <= 0) continue
+    const key = trimmed.slice(0, eqIdx).trim()
+    let val = trimmed.slice(eqIdx + 1).trim()
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1)
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val
+    }
+  }
+}
+
+loadDotEnv()
+
+function loadConfig() {
+  const configPath = path.join(REPO_ROOT, 'supervision.config.json')
+  if (!existsSync(configPath)) {
+    return {
+      projectName: path.basename(REPO_ROOT),
+      slug: slugify(path.basename(REPO_ROOT)),
+      stage: 'seed',
+    }
+  }
+  return JSON.parse(readFileSync(configPath, 'utf8'))
+}
+
+function slugify(value) {
+  return (
+    String(value)
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'project'
+  )
+}
+
+function slugifyMarkdownFilename(rawName) {
+  const base = rawName.replace(/\.md$/i, '')
+  return `${slugify(base) || 'proposal'}.md`
+}
+
+function resolveEnvTarget(config) {
+  const envVar = config.brain?.envVar || 'SUPERVISION_BRAIN_TARGET'
+  return (
+    process.env[envVar]?.trim() ||
+    process.env.SUPERVISION_BRAIN_TARGET?.trim() ||
+    config.brain?.target?.trim() ||
+    undefined
+  )
+}
+
+function detectTransport(target) {
+  if (!target) return null
+  if (
+    target.startsWith('/') ||
+    target.startsWith('./') ||
+    target.startsWith('../') ||
+    target.startsWith('~/') ||
+    target === '~' ||
+    /^[A-Za-z]:[\\/]/.test(target)
+  ) {
+    const expanded = target === '~' ? homedir() : target.startsWith('~/') ? path.join(homedir(), target.slice(2)) : target
+    return { kind: 'local', path: path.resolve(REPO_ROOT, expanded), raw: target }
+  }
+  if (/^[A-Za-z0-9_.-]+:/.test(target)) {
+    return { kind: 'rclone', remote: target.replace(/\/+$/, ''), raw: target }
+  }
+  // Treat plain relative directory names as local paths
+  return { kind: 'local', path: path.resolve(REPO_ROOT, target), raw: target }
+}
+
+function printHelp(config) {
+  const envVar = config.brain?.envVar || 'SUPERVISION_BRAIN_TARGET'
+  console.log(
+    [
+      'Usage: node scripts/sync-notebook.mjs [options]',
+      '',
+      'Options:',
+      '  --pull                    Pull new proposals (.md) from <target>/inbox into docs/research/',
+      '  --init-vault              Scaffold Obsidian vault structure (.hermes.md, Proposals.base, inbox/, notes/, HOME.md)',
+      '  --dry-run, --local-only   Build .notebook-bundle/ (or list inbox files) without writing to the vault',
+      `  --target, --remote <dst>  Override ${envVar} (local path like ~/Obsidian/App-Brain OR rclone remote:path)`,
+      '  --out <dir>               Override bundle output directory (default: .notebook-bundle)',
+      '  --register-index          Also add/update this vault in <parent>/INDEX.md during --init-vault (default: on when configured)',
+      '  -h, --help                Show this help message',
+      '',
+      'Supported targets (auto-detected):',
+      `  Local folder:  ${envVar}="$HOME/Obsidian/${config.projectName || 'MyProject'}-Brain"`,
+      `  rclone remote: ${envVar}="myremote:projects/${config.projectName || 'MyProject'}-Brain"`,
+    ].join('\n'),
+  )
+}
+
+function parseArgs(argv, config) {
+  let dryRun = false
+  let pull = false
+  let initVault = false
+  let registerIndex = config.brain?.registerParentIndex !== false
+  let target = resolveEnvTarget(config)
+  let outDir = DEFAULT_OUT_DIR
+  let help = false
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (!arg) continue
+    if (arg === '--dry-run' || arg === '--local-only') {
+      dryRun = true
+    } else if (arg === '--pull') {
+      pull = true
+    } else if (arg === '--init-vault') {
+      initVault = true
+    } else if (arg === '--register-index') {
+      registerIndex = true
+    } else if (arg === '--no-register-index') {
+      registerIndex = false
+    } else if (arg === '-h' || arg === '--help') {
+      help = true
+    } else if (arg === '--target' || arg === '--remote') {
+      const next = argv[i + 1]
+      if (!next || next.startsWith('-')) throw new Error(`Missing value for ${arg}`)
+      target = next.trim()
+      i += 1
+    } else if (arg.startsWith('--target=')) {
+      target = arg.slice('--target='.length).trim()
+    } else if (arg.startsWith('--remote=')) {
+      target = arg.slice('--remote='.length).trim()
+    } else if (arg === '--out') {
+      const next = argv[i + 1]
+      if (!next || next.startsWith('-')) throw new Error('Missing value for --out')
+      outDir = path.resolve(REPO_ROOT, next)
+      i += 1
+    } else if (arg.startsWith('--out=')) {
+      outDir = path.resolve(REPO_ROOT, arg.slice('--out='.length).trim())
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+
+  return { dryRun, pull, initVault, registerIndex, target, outDir, help }
+}
+
+// ---------------- Git & File Helpers ----------------
+
+function runGit(args) {
+  const result = spawnSync('git', args, {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (result.status !== 0) return 'unknown'
+  return result.stdout.trim() || 'unknown'
+}
+
+function getGitMetadata() {
+  return {
+    commit: runGit(['rev-parse', '--short', 'HEAD']),
+    branch: runGit(['rev-parse', '--abbrev-ref', 'HEAD']),
+    generatedAt: new Date().toISOString(),
+  }
+}
+
+function readRepoFile(relPath) {
+  const fullPath = path.join(REPO_ROOT, relPath)
+  if (!existsSync(fullPath)) return null
+  return readFileSync(fullPath, 'utf8').trimEnd()
+}
+
+function readExcerpt(relPath, maxLines) {
+  const content = readRepoFile(relPath)
+  if (content === null) return null
+  const lines = content.split(/\r?\n/)
+  if (lines.length <= maxLines) return content
+  return `${lines.slice(0, maxLines).join('\n').trimEnd()}\n\n_...truncated at ${maxLines} of ${lines.length} lines (see \`${relPath}\` for full document)._`
+}
+
+function listSortedMarkdownFiles(relDir, excludeNames = []) {
+  const fullDir = path.join(REPO_ROOT, relDir)
+  if (!existsSync(fullDir)) return []
+  return readdirSync(fullDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && !excludeNames.includes(entry.name))
+    .map((entry) => path.posix.join(relDir, entry.name))
+    .sort((a, b) => a.localeCompare(b))
+}
+
+function formatSection(heading, sourcePath, content) {
+  return [`## ${heading}`, '', `> Source: \`${sourcePath}\``, '', content].join('\n')
+}
+
+function buildHeader(title, meta, stage, sources) {
+  return [
+    `# ${title}`,
+    '',
+    `- **Generated:** ${meta.generatedAt}`,
+    `- **Stage:** \`${stage}\``,
+    `- **Git Commit:** \`${meta.commit}\``,
+    `- **Branch:** \`${meta.branch}\``,
+    `- **Source of Truth:** ${sources.length > 0 ? sources.map((s) => `\`${s}\``).join(', ') : '_auto-generated_'}`,
+    '',
+    '---',
+  ].join('\n')
+}
+
+// ---------------- Repo Map Extractors (Stack-Agnostic) ----------------
+
+function buildScriptsSection() {
+  const pkgRaw = readRepoFile('package.json')
+  if (pkgRaw) {
+    try {
+      const parsed = JSON.parse(pkgRaw)
+      const scripts = parsed.scripts ?? {}
+      const entries = Object.entries(scripts)
+      if (entries.length > 0) {
+        const rows = entries.map(([name, cmd]) => `| \`${name}\` | \`${String(cmd).replaceAll('|', '\\|')}\` |`)
+        return ['## `package.json` Scripts', '', '| Script | Command |', '| --- | --- |', ...rows].join('\n')
+      }
+    } catch {
+      // Ignore malformed package.json
+    }
+  }
+
+  const makefileRaw = readRepoFile('Makefile')
+  if (makefileRaw) {
+    const targets = []
+    for (const line of makefileRaw.split(/\r?\n/)) {
+      const match = /^([A-Za-z0-9_.-]+):/.exec(line)
+      if (match && !match[1].startsWith('.')) targets.push(match[1])
+    }
+    if (targets.length > 0) {
+      return ['## `Makefile` Targets', '', ...targets.map((t) => `- \`make ${t}\``)].join('\n')
+    }
+  }
+
+  const pyprojectRaw = readRepoFile('pyproject.toml')
+  if (pyprojectRaw) {
+    return ['## Python Project (`pyproject.toml`)', '', '_Detected `pyproject.toml` in repository root._'].join('\n')
+  }
+
+  return null
+}
+
+function listDirectoryEntries(relDir) {
+  const fullDir = path.join(REPO_ROOT, relDir)
+  if (!existsSync(fullDir)) return null
+  return readdirSync(fullDir, { withFileTypes: true })
+    .filter((entry) => !entry.name.startsWith('.') || entry.name === '.agents')
+    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+    .sort((a, b) => a.localeCompare(b))
+}
+
+function buildDirectoryOverview(config) {
+  const configuredDirs = config.brain?.repoMapDirs
+  let dirs = Array.isArray(configuredDirs) && configuredDirs.length > 0 ? configuredDirs : null
+
+  if (!dirs) {
+    const ignoreTop = new Set([
+      '.git',
+      'node_modules',
+      'dist',
+      'build',
+      '.venv',
+      'venv',
+      '__pycache__',
+      '.notebook-bundle',
+      '.supervision-bundle',
+    ])
+    const topDirs = readdirSync(REPO_ROOT, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !ignoreTop.has(e.name))
+      .map((e) => `${e.name}/`)
+      .sort((a, b) => a.localeCompare(b))
+    dirs = topDirs
+  }
+
+  const sections = []
+  for (const dir of dirs) {
+    const cleanDir = dir.replace(/\/$/, '')
+    const entries = listDirectoryEntries(cleanDir)
+    if (!entries) continue
+    const preview =
+      entries.length > 0
+        ? entries.slice(0, 40).map((entry) => `\`${entry}\``).join(', ') +
+          (entries.length > 40 ? `, _...and ${entries.length - 40} more_` : '')
+        : '_empty_'
+    sections.push(`- **\`${cleanDir}/\`** (${entries.length} entries): ${preview}`)
+  }
+
+  if (sections.length === 0) return null
+  return ['## Directory Overview', '', ...sections].join('\n')
+}
+
+// ---------------- Progressive 5-Bundle Compiler ----------------
+
+function createBundleSpecs(config) {
+  const projectName = config.projectName || path.basename(REPO_ROOT)
+  const bundleCfg = config.brain?.bundles ?? {}
+  const ruleFiles = listSortedMarkdownFiles('.agents/rules')
+  const planFiles = listSortedMarkdownFiles('docs/plans', ['README.md'])
+  const researchFiles = listSortedMarkdownFiles('docs/research', ['README.md'])
+  const excerptSpecs = Array.isArray(bundleCfg.auditExcerpts) ? bundleCfg.auditExcerpts : []
+  const extraConstitutionFiles = Array.isArray(bundleCfg.extraConstitutionFiles) ? bundleCfg.extraConstitutionFiles : []
+  const contractFiles = Array.isArray(bundleCfg.contractFiles) ? bundleCfg.contractFiles : []
+
+  const knownTopDocs = new Set([
+    'INDEX.md',
+    'ARCHITECTURE.md',
+    'ROADMAP.md',
+    ...excerptSpecs.map((item) => path.basename(typeof item === 'string' ? item : item.path)),
+  ])
+  const extraTopLevelDocs = listSortedMarkdownFiles('docs', [...knownTopDocs])
+
+  const specs = []
+
+  // 01: Constitution & Rules (always generated)
+  {
+    const sources = []
+    const parts = []
+    const agents = readRepoFile('AGENTS.md')
+    if (agents !== null) {
+      sources.push('AGENTS.md')
+      parts.push(formatSection('Constitution (`AGENTS.md`)', 'AGENTS.md', agents))
+    }
+    for (const file of ruleFiles) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        parts.push(formatSection(`Rule: \`${path.basename(file)}\``, file, content))
+      }
+    }
+    for (const file of extraConstitutionFiles) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        parts.push(formatSection(`Reference: \`${file}\``, file, content))
+      }
+    }
+    if (parts.length > 0) {
+      specs.push({
+        filename: '01-constitution-and-rules.md',
+        title: `${projectName} — Constitution & Rules`,
+        sources,
+        body: parts.join('\n\n---\n\n'),
+      })
+    }
+  }
+
+  // 02: Architecture & Contracts (generated only when ARCHITECTURE.md or contractFiles exist)
+  {
+    const sources = []
+    const parts = []
+    const arch = readRepoFile('docs/ARCHITECTURE.md')
+    if (arch !== null) {
+      sources.push('docs/ARCHITECTURE.md')
+      parts.push(formatSection('Architecture (`docs/ARCHITECTURE.md`)', 'docs/ARCHITECTURE.md', arch))
+    }
+    for (const file of contractFiles) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        const ext = path.extname(file).replace(/^\./, '') || 'text'
+        const wrapped = ext === 'md' ? content : `\`\`\`${ext}\n${content}\n\`\`\``
+        parts.push(formatSection(`Contract: \`${file}\``, file, wrapped))
+      }
+    }
+    if (parts.length > 0) {
+      specs.push({
+        filename: '02-architecture-and-contracts.md',
+        title: `${projectName} — Architecture & Contracts`,
+        sources,
+        body: parts.join('\n\n---\n\n'),
+      })
+    }
+  }
+
+  // 03: Roadmap & Active Plans
+  {
+    const sources = []
+    const parts = []
+    const roadmap = readRepoFile('docs/ROADMAP.md')
+    if (roadmap !== null) {
+      sources.push('docs/ROADMAP.md')
+      parts.push(formatSection('Roadmap (`docs/ROADMAP.md`)', 'docs/ROADMAP.md', roadmap))
+    }
+    for (const file of planFiles) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        parts.push(formatSection(`Plan: \`${path.basename(file)}\``, file, content))
+      }
+    }
+    if (parts.length > 0) {
+      specs.push({
+        filename: '03-roadmap-and-active-plans.md',
+        title: `${projectName} — Roadmap & Active Plans`,
+        sources,
+        body: parts.join('\n\n---\n\n'),
+      })
+    }
+  }
+
+  // 04: Research, Decisions & Audits
+  {
+    const sources = []
+    const parts = []
+    const researchReadme = readRepoFile('docs/research/README.md')
+    if (researchReadme !== null) {
+      sources.push('docs/research/README.md')
+      parts.push(formatSection('Inbox Protocol & Research Template', 'docs/research/README.md', researchReadme))
+    }
+    for (const file of researchFiles) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        parts.push(formatSection(`Research: \`${path.basename(file)}\``, file, content))
+      }
+    }
+    for (const file of extraTopLevelDocs) {
+      const content = readRepoFile(file)
+      if (content !== null) {
+        sources.push(file)
+        parts.push(formatSection(`Doc: \`${path.basename(file)}\``, file, content))
+      }
+    }
+    for (const item of excerptSpecs) {
+      const relPath = typeof item === 'string' ? item : item.path
+      const maxLines = typeof item === 'string' ? 60 : Number(item.maxLines ?? 60)
+      const excerpt = readExcerpt(relPath, maxLines)
+      if (excerpt !== null) {
+        sources.push(relPath)
+        parts.push(formatSection(`Excerpt: \`${path.basename(relPath)}\``, relPath, excerpt))
+      }
+    }
+    if (parts.length > 0) {
+      specs.push({
+        filename: '04-research-and-decisions.md',
+        title: `${projectName} — Research, Decisions & Audits`,
+        sources,
+        body: parts.join('\n\n---\n\n'),
+      })
+    }
+  }
+
+  // 05: Repository / Project Map (always auto-generated)
+  {
+    const parts = [buildScriptsSection(), buildDirectoryOverview(config)].filter(Boolean)
+    if (parts.length > 0) {
+      specs.push({
+        filename: '05-project-map.md',
+        title: `${projectName} — Project Map`,
+        sources: existsSync(path.join(REPO_ROOT, 'package.json')) ? ['package.json'] : [],
+        body: parts.join('\n\n---\n\n'),
+      })
+    }
+  }
+
+  return specs
+}
+
+function writeBundle(outDir, meta, config) {
+  mkdirSync(outDir, { recursive: true })
+  const stage = config.stage || 'seed'
+  const specs = createBundleSpecs(config)
+  const generated = []
+
+  // Remove stale bundle markdown files in outDir before writing fresh ones
+  for (const entry of readdirSync(outDir, { withFileTypes: true })) {
+    if (entry.isFile() && /^0[1-5]-.*\.md$/.test(entry.name)) {
+      rmSync(path.join(outDir, entry.name), { force: true })
+    }
+  }
+
+  for (const spec of specs) {
+    const header = buildHeader(spec.title, meta, stage, spec.sources)
+    const content = `${header}\n\n${spec.body}\n`
+    const targetPath = path.join(outDir, spec.filename)
+    writeFileSync(targetPath, content, 'utf8')
+    generated.push({ filename: spec.filename, bytes: statSync(targetPath).size })
+  }
+
+  return generated
+}
+
+function formatSize(bytes) {
+  return `${bytes} B (${(bytes / 1024).toFixed(1)} KB)`
+}
+
+function printBundleSummary(outDir, files) {
+  const totalBytes = files.reduce((sum, f) => sum + f.bytes, 0)
+  console.log(`Project Brain bundle written to ${path.relative(REPO_ROOT, outDir) || '.'}:`)
+  for (const file of files) {
+    console.log(`  - ${file.filename}: ${formatSize(file.bytes)}`)
+  }
+  console.log(`  Total: ${formatSize(totalBytes)} across ${files.length} file(s)`)
+}
+
+// ---------------- Transport Helpers (Local FS + rclone) ----------------
+
+function hasRclone() {
+  const check = spawnSync('rclone', ['version'], { stdio: 'ignore' })
+  return !check.error && check.status === 0
+}
+
+function isGoogleDriveRemote(remote) {
+  const colonIdx = remote.indexOf(':')
+  if (colonIdx <= 0) return false
+  const prefix = remote.slice(0, colonIdx + 1)
+  const list = spawnSync('rclone', ['listremotes', '--long'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (list.error || list.status !== 0) return false
+  for (const line of list.stdout.split(/\r?\n/)) {
+    const [name, type] = line.trim().split(/\s+/)
+    if (name === prefix) return type === 'drive'
+  }
+  return false
+}
+
+function isMissingRemoteDirError(stderr) {
+  if (!stderr) return false
+  return /directory not found|404 not found|object not found|doesn't exist/i.test(stderr)
+}
+
+function printSetupHint(config) {
+  const envVar = config.brain?.envVar || 'SUPERVISION_BRAIN_TARGET'
+  const slug = config.projectName || path.basename(REPO_ROOT)
+  console.log(
+    [
+      'Configure your Obsidian Project Brain target in `.env`:',
+      `  Option 1 (Local Obsidian vault):  ${envVar}="$HOME/Obsidian/${slug}-Brain"`,
+      `  Option 2 (rclone remote):         ${envVar}="myremote:projects/${slug}-Brain"`,
+      'Then run: node scripts/sync-notebook.mjs --init-vault && node scripts/sync-notebook.mjs',
+    ].join('\n'),
+  )
+}
+
+function syncOutbound(outDir, transport, dryRun, config) {
+  if (dryRun) {
+    console.log('Dry run enabled; skipping vault upload.')
+    return 0
+  }
+
+  if (!transport) {
+    console.log('\nSkipping vault sync (no target configured).')
+    printSetupHint(config)
+    return 0
+  }
+
+  if (transport.kind === 'local') {
+    mkdirSync(transport.path, { recursive: true })
+    for (const entry of readdirSync(outDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+      copyFileSync(path.join(outDir, entry.name), path.join(transport.path, entry.name))
+    }
+    console.log(`\nSynced bundle to local Obsidian vault: ${transport.path}`)
+    return 0
+  }
+
+  if (!hasRclone()) {
+    console.log('\nSkipping vault sync (rclone is not installed).')
+    printSetupHint(config)
+    return 0
+  }
+
+  console.log(`\nSyncing bundle to ${transport.remote} via rclone...`)
+  const upload = spawnSync('rclone', ['copy', outDir, transport.remote], { stdio: 'inherit' })
+  if (upload.error || upload.status !== 0) {
+    console.error(`rclone copy failed with exit code ${upload.status ?? 1}.`)
+    return upload.status ?? 1
+  }
+  console.log('Vault sync complete.')
+  return 0
+}
+
+// ---------------- Vault Scaffolding (--init-vault) ----------------
+
+function buildVaultStarterFiles(config, transport) {
+  const projectName = config.projectName || path.basename(REPO_ROOT)
+  const vaultPathLabel =
+    config.brain?.hermesVaultPath ||
+    (transport.kind === 'local'
+      ? transport.path
+      : `/vault/${transport.remote.slice(transport.remote.indexOf(':') + 1).replace(/^\/+/, '')}`)
+
+  const syncCmd = config.brain?.syncCommand || 'node scripts/sync-notebook.mjs'
+  const pullCmd = config.brain?.pullCommand || 'node scripts/sync-notebook.mjs --pull'
+
+  const hermesMd = `# ${projectName} — Project Brain Rules
+
+## Vault Boundary
+- \`${vaultPathLabel}\` is the dedicated Project Brain for **${projectName}**.
+- Keep all ${projectName} research, notes, and proposals inside this vault. Never mix them into personal vaults or other projects.
+
+## Reference Files (Strictly Read-Only)
+- Read \`01-constitution-and-rules.md\` through \`05-project-map.md\` (whichever exist for the project's current stage) whenever discussing ${projectName}.
+- Treat \`01..05.md\` and this \`.hermes.md\` as **strictly read-only** — the repository owns and regenerates them via \`${syncCmd}\`.
+- Never overwrite or edit \`01..05.md\` directly.
+
+## Saving Notes & Proposals
+- **Freeform research, links, rough brainstorms:** save in \`${vaultPathLabel}/notes/\`.
+- **Actionable proposals ("save in the inbox"):** write directly as a top-level Markdown file at \`${vaultPathLabel}/inbox/<kebab-case-topic>.md\` (no subfolders, never named \`README.md\`).
+- Use this exact template (\`status: proposed\`):
+
+\`\`\`markdown
+---
+topic: <short-kebab-title>
+date: YYYY-MM-DD
+status: proposed
+---
+
+# <Topic Title>
+
+## Context
+Why this research was done and what problem or opportunity it addresses.
+
+## External Sources
+- Source title / URL and key takeaways.
+
+## Proposal / Influence on ${projectName}
+Concrete proposal, trade-offs, and rejected alternatives.
+
+## Target Files / Scope
+- path/or/area — brief note on what changes or follows this decision.
+\`\`\`
+
+## After Saving & Safety
+- Always report the full file path after every save. For inbox proposals, confirm the path so the user can tell their coding agent: **"Check inbox for new proposals"** (which runs \`${pullCmd}\` and archives pulled files to \`inbox/processed/\`).
+- Never delete files; list bulk changes first and wait for approval.
+`
+
+  const proposalsBase = `properties:
+  file.name:
+    displayName: "Proposal"
+  topic:
+    displayName: "Topic"
+  date:
+    displayName: "Date"
+  status:
+    displayName: "Status"
+
+views:
+  - type: table
+    name: "Pending Inbox"
+    filters:
+      and:
+        - file.inFolder("inbox")
+        - not:
+            - file.inFolder("inbox/processed")
+        - 'file.ext == "md"'
+    order:
+      - file.name
+      - topic
+      - status
+      - date
+  - type: table
+    name: "Processed"
+    filters:
+      and:
+        - file.inFolder("inbox/processed")
+        - 'file.ext == "md"'
+    order:
+      - file.name
+      - topic
+      - status
+      - date
+`
+
+  const proposalTemplate = `---
+topic: <% tp.file.title.toLowerCase().replace(/\\s+/g, "-") %>
+date: <% tp.date.now("YYYY-MM-DD") %>
+status: proposed
+---
+
+# <% tp.file.title %>
+
+## Context
+Why this research was done and what problem or opportunity it addresses.
+
+## External Sources
+- Source title / URL and key takeaways.
+
+## Proposal / Influence on ${projectName}
+Concrete proposal, trade-offs, and rejected alternatives.
+
+## Target Files / Scope
+- path/or/area — brief note on what changes or follows this decision.
+`
+
+  const homeMd = `# ${projectName} — Project Brain
+
+Welcome to the dedicated Obsidian vault for **${projectName}**.
+
+## Synced Repo Context (Read-Only)
+- [[01-constitution-and-rules]] — Working contract, guardrails, and rules
+- [[02-architecture-and-contracts]] — Architecture and contracts (appears once project reaches \`active\` stage)
+- [[03-roadmap-and-active-plans]] — Current goals, milestones, and active plans
+- [[04-research-and-decisions]] — Adopted/proposed research notes and inbox protocol
+- [[05-project-map]] — Auto-generated folder and script overview
+
+## Workspace
+- [[Proposals.base]] — Pending vs. processed inbox proposals
+- \`inbox/\` — Drop or ask your research agent to save actionable proposals here
+- \`notes/\` — Freeform brainstorms, clippings, and scratchpads
+`
+
+  return {
+    '.hermes.md': hermesMd,
+    'Proposals.base': proposalsBase,
+    'notes/Proposal Template.md': proposalTemplate,
+    'HOME.md': homeMd,
+  }
+}
+
+function updateParentIndexContent(existingContent, projectName, vaultName, targetRaw) {
+  const header = [
+    '# Project Brains Index',
+    '',
+    'Registry of dedicated per-project Obsidian vaults managed by `supervision`.',
+    '',
+    '| Project | Vault Folder | Sync Target | Status |',
+    '| --- | --- | --- | --- |',
+  ].join('\n')
+
+  const row = `| **${projectName}** | \`${vaultName}/\` | \`${targetRaw}\` | active |`
+  if (!existingContent) {
+    return `${header}\n${row}\n`
+  }
+
+  const lines = existingContent.trimEnd().split(/\r?\n/)
+  const rowMarker = `\`${vaultName}/\``
+  const existingIdx = lines.findIndex((l) => l.includes(rowMarker))
+  if (existingIdx >= 0) {
+    lines[existingIdx] = row
+    return `${lines.join('\n')}\n`
+  }
+  return `${lines.join('\n')}\n${row}\n`
+}
+
+function initVault(transport, dryRun, registerIndex, config) {
+  if (!transport) {
+    console.error('Cannot initialize vault: no target configured.')
+    printSetupHint(config)
+    return 1
+  }
+
+  const files = buildVaultStarterFiles(config, transport)
+  const projectName = config.projectName || path.basename(REPO_ROOT)
+
+  if (dryRun) {
+    console.log(`[dry-run] Would initialize Obsidian vault at: ${transport.raw}`)
+    console.log('  Folders: inbox/, inbox/processed/, notes/')
+    for (const rel of Object.keys(files)) {
+      console.log(`  File (if missing): ${rel}`)
+    }
+    return 0
+  }
+
+  if (transport.kind === 'local') {
+    mkdirSync(path.join(transport.path, 'inbox', 'processed'), { recursive: true })
+    mkdirSync(path.join(transport.path, 'notes'), { recursive: true })
+
+    for (const [rel, content] of Object.entries(files)) {
+      const dest = path.join(transport.path, rel)
+      if (!existsSync(dest)) {
+        mkdirSync(path.dirname(dest), { recursive: true })
+        writeFileSync(dest, content, 'utf8')
+        console.log(`  created: ${rel}`)
+      } else {
+        console.log(`  exists:  ${rel} (preserved)`)
+      }
+    }
+
+    if (registerIndex) {
+      const parentDir = path.dirname(transport.path)
+      const vaultName = path.basename(transport.path)
+      const indexPath = path.join(parentDir, 'INDEX.md')
+      const existing = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : null
+      writeFileSync(indexPath, updateParentIndexContent(existing, projectName, vaultName, transport.raw), 'utf8')
+      console.log(`  updated: ${indexPath}`)
+    }
+
+    console.log(`Vault initialized at ${transport.path}`)
+    return 0
+  }
+
+  if (!hasRclone()) {
+    console.error('Cannot initialize remote vault: rclone is not installed.')
+    return 1
+  }
+
+  const stageDir = mkdtempSync(path.join(tmpdir(), 'supervision-vault-init-'))
+  try {
+    for (const sub of ['', '/inbox', '/inbox/processed', '/notes']) {
+      const mk = spawnSync('rclone', ['mkdir', `${transport.remote}${sub}`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      if (mk.error || mk.status !== 0) {
+        console.error(mk.stderr?.trim() || `rclone mkdir failed for ${transport.remote}${sub}`)
+        return mk.status ?? 1
+      }
+    }
+
+    for (const [rel, content] of Object.entries(files)) {
+      const localTmp = path.join(stageDir, rel)
+      mkdirSync(path.dirname(localTmp), { recursive: true })
+      writeFileSync(localTmp, content, 'utf8')
+    }
+
+    // --ignore-existing ensures we never overwrite a user's customized vault files
+    const copy = spawnSync('rclone', ['copy', stageDir, transport.remote, '--ignore-existing'], {
+      stdio: 'inherit',
+    })
+    if (copy.error || copy.status !== 0) {
+      console.error(`rclone copy failed with exit code ${copy.status ?? 1}`)
+      return copy.status ?? 1
+    }
+
+    if (registerIndex) {
+      const colonIdx = transport.remote.indexOf(':')
+      const remotePrefix = transport.remote.slice(0, colonIdx + 1)
+      const remotePath = transport.remote.slice(colonIdx + 1).replace(/^\/+|\/+$/g, '')
+      const slashIdx = remotePath.lastIndexOf('/')
+      if (slashIdx > 0) {
+        const parentRemote = `${remotePrefix}${remotePath.slice(0, slashIdx)}`
+        const vaultName = remotePath.slice(slashIdx + 1)
+        const remoteIndex = `${parentRemote}/INDEX.md`
+        const cat = spawnSync('rclone', ['cat', remoteIndex], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        const existing = cat.status === 0 ? cat.stdout : null
+        const updated = updateParentIndexContent(existing, projectName, vaultName, transport.remote)
+        const tmpIndex = path.join(stageDir, 'PARENT_INDEX.md')
+        writeFileSync(tmpIndex, updated, 'utf8')
+        const up = spawnSync('rclone', ['copyto', tmpIndex, remoteIndex], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        if (up.status === 0) {
+          console.log(`  updated: ${remoteIndex}`)
+        }
+      }
+    }
+
+    console.log(`Remote vault initialized at ${transport.remote}`)
+    return 0
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true })
+  }
+}
+
+// ---------------- Inbound Pull (--pull) ----------------
+
+function pullFromInbox(transport, dryRun, config) {
+  if (!transport) {
+    console.log('Skipping inbox pull (no target configured).')
+    printSetupHint(config)
+    return 0
+  }
+
+  const researchDir = path.join(REPO_ROOT, 'docs', 'research')
+  mkdirSync(researchDir, { recursive: true })
+
+  if (transport.kind === 'local') {
+    const inboxDir = path.join(transport.path, 'inbox')
+    if (!existsSync(inboxDir)) {
+      console.log(`Inbox folder not found yet at ${inboxDir}. Run with --init-vault first.`)
+      return 0
+    }
+
+    const pulled = readdirSync(inboxDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.md') && e.name.toLowerCase() !== 'readme.md')
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b))
+
+    if (pulled.length === 0) {
+      console.log(`No new proposals found in ${inboxDir}.`)
+      return 0
+    }
+
+    if (dryRun) {
+      console.log(`Found ${pulled.length} inbox file(s) in ${inboxDir}:`)
+      for (const name of pulled) {
+        console.log(`  - ${name} -> docs/research/${slugifyMarkdownFilename(name)}`)
+      }
+      return 0
+    }
+
+    const processedDir = path.join(inboxDir, 'processed')
+    mkdirSync(processedDir, { recursive: true })
+
+    const added = []
+    const updated = []
+    const unchanged = []
+
+    for (const rawName of pulled) {
+      const targetName = slugifyMarkdownFilename(rawName)
+      const targetPath = path.join(researchDir, targetName)
+      const incoming = `${readFileSync(path.join(inboxDir, rawName), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`
+      const relTarget = `docs/research/${targetName}`
+
+      if (!existsSync(targetPath)) {
+        writeFileSync(targetPath, incoming, 'utf8')
+        added.push(relTarget)
+      } else if (readFileSync(targetPath, 'utf8') !== incoming) {
+        writeFileSync(targetPath, incoming, 'utf8')
+        updated.push(relTarget)
+      } else {
+        unchanged.push(relTarget)
+      }
+      renameSync(path.join(inboxDir, rawName), path.join(processedDir, rawName))
+    }
+
+    if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
+    if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
+    if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
+    console.log(`  ARCHIVED (${pulled.length}): ${pulled.join(', ')} -> ${processedDir}/`)
+    if (added.length > 0 || updated.length > 0) {
+      console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `node scripts/doc-lint.mjs`.')
+    }
+    return 0
+  }
+
+  // rclone transport
+  if (!hasRclone()) {
+    console.log('Skipping inbox pull (rclone is not installed).')
+    printSetupHint(config)
+    return 0
+  }
+
+  const inboxRemote = `${transport.remote}/inbox`
+  const driveExportArgs = isGoogleDriveRemote(transport.remote) ? ['--drive-export-formats', 'md'] : []
+
+  if (dryRun) {
+    console.log(`Checking inbox at ${inboxRemote} (dry run)...`)
+    const list = spawnSync(
+      'rclone',
+      ['lsf', inboxRemote, '--max-depth', '1', '--files-only', ...driveExportArgs, '--include', '*.md'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    if (list.error || list.status !== 0) {
+      const stderr = list.stderr?.trim()
+      if (isMissingRemoteDirError(stderr)) {
+        console.log(`Inbox folder not found yet at ${inboxRemote}. Run with --init-vault first.`)
+        return 0
+      }
+      console.error(stderr || `rclone lsf failed with exit code ${list.status ?? 1}.`)
+      return list.status ?? 1
+    }
+
+    const entries = list.stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.endsWith('.md') && l.toLowerCase() !== 'readme.md')
+
+    if (entries.length === 0) {
+      console.log(`No proposals found in ${inboxRemote}.`)
+      return 0
+    }
+    console.log(`Found ${entries.length} inbox file(s):`)
+    for (const entry of entries) {
+      console.log(`  - ${entry} -> docs/research/${slugifyMarkdownFilename(entry)}`)
+    }
+    return 0
+  }
+
+  const stageDir = mkdtempSync(path.join(tmpdir(), 'supervision-inbox-'))
+  try {
+    console.log(`Pulling proposals from ${inboxRemote} into docs/research/...`)
+    const pull = spawnSync(
+      'rclone',
+      ['copy', inboxRemote, stageDir, '--max-depth', '1', ...driveExportArgs, '--include', '*.md'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    if (pull.error || pull.status !== 0) {
+      const stderr = pull.stderr?.trim()
+      if (isMissingRemoteDirError(stderr)) {
+        console.log(`Inbox folder not found yet at ${inboxRemote}. Run with --init-vault first.`)
+        return 0
+      }
+      console.error(stderr || `rclone copy failed with exit code ${pull.status ?? 1}.`)
+      return pull.status ?? 1
+    }
+
+    const pulled = readdirSync(stageDir, { withFileTypes: true })
+      .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.md') && e.name.toLowerCase() !== 'readme.md')
+      .map((e) => e.name)
+      .sort((a, b) => a.localeCompare(b))
+
+    if (pulled.length === 0) {
+      console.log(`No new proposals found in ${inboxRemote}.`)
+      return 0
+    }
+
+    const added = []
+    const updated = []
+    const unchanged = []
+
+    for (const rawName of pulled) {
+      const targetName = slugifyMarkdownFilename(rawName)
+      const targetPath = path.join(researchDir, targetName)
+      const incoming = `${readFileSync(path.join(stageDir, rawName), 'utf8').replace(/\r\n/g, '\n').trimEnd()}\n`
+      const relTarget = `docs/research/${targetName}`
+
+      if (!existsSync(targetPath)) {
+        writeFileSync(targetPath, incoming, 'utf8')
+        added.push(relTarget)
+      } else if (readFileSync(targetPath, 'utf8') !== incoming) {
+        writeFileSync(targetPath, incoming, 'utf8')
+        updated.push(relTarget)
+      } else {
+        unchanged.push(relTarget)
+      }
+    }
+
+    const processedRemote = `${inboxRemote}/processed`
+    const archived = []
+    const archiveFailed = []
+
+    const mk = spawnSync('rclone', ['mkdir', processedRemote], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    if (mk.status === 0) {
+      for (const rawName of pulled) {
+        const mv = spawnSync('rclone', ['moveto', `${inboxRemote}/${rawName}`, `${processedRemote}/${rawName}`], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        if (mv.status === 0) archived.push(rawName)
+        else archiveFailed.push(`${rawName} (${mv.stderr?.trim() || `exit ${mv.status ?? 1}`})`)
+      }
+    } else {
+      console.warn(`Warning: could not create ${processedRemote}`)
+    }
+
+    if (added.length > 0) console.log(`  NEW (${added.length}): ${added.join(', ')}`)
+    if (updated.length > 0) console.log(`  UPDATED (${updated.length}): ${updated.join(', ')}`)
+    if (unchanged.length > 0) console.log(`  UNCHANGED (${unchanged.length}): ${unchanged.join(', ')}`)
+    if (archived.length > 0) console.log(`  ARCHIVED (${archived.length}): ${archived.join(', ')} -> ${processedRemote}/`)
+    if (archiveFailed.length > 0) console.warn(`  ARCHIVE FAILED: ${archiveFailed.join(', ')}`)
+    if (added.length > 0 || updated.length > 0) {
+      console.log('Next: review the pulled file(s), link new docs in docs/INDEX.md, and run `node scripts/doc-lint.mjs`.')
+    }
+    return 0
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true })
+  }
+}
+
+function main() {
+  const config = loadConfig()
+  const options = parseArgs(process.argv.slice(2), config)
+
+  if (options.help) {
+    printHelp(config)
+    return
+  }
+
+  const transport = detectTransport(options.target)
+
+  if (options.initVault) {
+    const code = initVault(transport, options.dryRun, options.registerIndex, config)
+    if (code !== 0) process.exitCode = code
+    return
+  }
+
+  if (options.pull) {
+    const code = pullFromInbox(transport, options.dryRun, config)
+    if (code !== 0) process.exitCode = code
+    return
+  }
+
+  const meta = getGitMetadata()
+  const files = writeBundle(options.outDir, meta, config)
+  printBundleSummary(options.outDir, files)
+
+  const code = syncOutbound(options.outDir, transport, options.dryRun, config)
+  if (code !== 0) process.exitCode = code
+}
+
+main()
