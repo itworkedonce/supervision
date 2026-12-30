@@ -1,10 +1,10 @@
 {
   "name": "supervision",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Progressive 4-tier AI development workflow, wired guardrails, and bidirectional Obsidian Project Brain template.",
   "type": "module",
   "bin": {
-    "supervision": "./bin/install.mjs"
+    "supervision": "./bin/supervision.mjs"
   },
   "engines": {
     "node": ">=20.0.0"

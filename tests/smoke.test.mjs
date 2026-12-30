@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 const __filename = fileURLToPath(import.meta.url)
 const REPO_ROOT = path.resolve(path.dirname(__filename), '..')
 const INSTALLER = path.join(REPO_ROOT, 'bin', 'install.mjs')
+const CLI = path.join(REPO_ROOT, 'bin', 'supervision.mjs')
 
 function runNode(args, cwd, extraEnv = {}) {
   const res = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...process.env, ...extraEnv } })
@@ -332,6 +333,73 @@ try {
   runNode(['scripts/sync-notebook.mjs', '--dry-run'], nudgeRepo)
   const freshSyncedLint = runNode(['scripts/doc-lint.mjs'], nudgeRepo)
   assert.ok(!freshSyncedLint.includes('Docs/rules changed since last Project Brain sync'))
+
+  // ---------------- Test 6: Unified CLI (init, promote, doctor, doctor --fix, sync, lint) ----------------
+  console.log('6. Testing unified CLI (init, promote, doctor, doctor --fix, --json)...')
+  const cliRepo = path.join(sandbox, 'cli-demo')
+  const cliVault = path.join(sandbox, 'cli-vaults', 'Cli-Demo-Brain')
+  mkdirSync(cliRepo, { recursive: true })
+
+  // Init via unified CLI
+  runNode(
+    [CLI, 'init', '--target', cliRepo, '--name', 'Cli Demo', '--stage', 'seed', '--brain', cliVault, '--init-vault'],
+    REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
+  )
+
+  // Promote seed -> active via unified CLI
+  runNode([CLI, 'promote', '--target', cliRepo], REPO_ROOT)
+  const promotedCfg = JSON.parse(readFileSync(path.join(cliRepo, 'supervision.config.json'), 'utf8'))
+  assert.equal(promotedCfg.stage, 'active', 'promote bumped stage to active')
+  assert.ok(existsSync(path.join(cliRepo, 'docs', 'ARCHITECTURE.md')), 'promote created docs/ARCHITECTURE.md')
+  assert.ok(existsSync(path.join(cliRepo, '.agents', 'rules', 'architecture.md')), 'promote created architecture.md rule')
+  assert.ok(existsSync(path.join(cliRepo, 'docs', 'plans', 'README.md')), 'promote created plans/README.md')
+
+  // Sync via unified CLI -> 02-architecture-and-contracts.md should now exist in vault!
+  runNode([CLI, 'sync', '--target', cliRepo], REPO_ROOT)
+  assert.ok(existsSync(path.join(cliVault, '02-architecture-and-contracts.md')), '02 appeared in vault after promote + sync')
+
+  // Introduce real-world drift: Zone.Identifier junk, unlinked doc, stale proposed note (>30d),
+  // missing .gitignore entry, unpulled inbox proposal, and bloated AGENTS.md (>90 lines)
+  writeFileSync(path.join(cliRepo, 'junk.txt:Zone.Identifier'), '[ZoneTransfer]\n', 'utf8')
+  writeFileSync(path.join(cliRepo, 'docs', 'orphan-note.md'), '# Orphan\n', 'utf8')
+  writeFileSync(
+    path.join(cliRepo, 'docs', 'research', 'old-idea.md'),
+    '---\ntopic: old-idea\ndate: 2025-01-01\nstatus: proposed\n---\n\n# Old Idea\n',
+    'utf8',
+  )
+  writeFileSync(path.join(cliRepo, '.gitignore'), 'node_modules/\n', 'utf8')
+  writeFileSync(path.join(cliVault, 'inbox', 'pending-feature.md'), '# Pending\n', 'utf8')
+  const bloatedAgents = `${readFileSync(path.join(cliRepo, 'AGENTS.md'), 'utf8')}\n${Array.from({ length: 65 }, (_, i) => `- Note ${i}`).join('\n')}\n`
+  writeFileSync(path.join(cliRepo, 'AGENTS.md'), bloatedAgents, 'utf8')
+
+  // Doctor (read-only) should exit 1 (because of :Zone.Identifier error) and report all issues in JSON
+  const docJsonRes = spawnSync(process.execPath, [CLI, 'doctor', '--target', cliRepo, '--json'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  })
+  assert.equal(docJsonRes.status, 1, 'doctor exits 1 when errors exist')
+  const docReport = JSON.parse(docJsonRes.stdout)
+  assert.ok(docReport.findings.some((f) => f.message.includes('Zone.Identifier')), 'detected Zone.Identifier')
+  assert.ok(docReport.findings.some((f) => f.message.includes('approaching budget')), 'detected AGENTS.md bloat pressure')
+  assert.ok(docReport.findings.some((f) => f.message.includes('not linked in docs/INDEX.md')), 'detected unlinked docs')
+  assert.ok(docReport.findings.some((f) => f.message.includes('Stale proposal')), 'detected stale proposed note')
+  assert.ok(docReport.findings.some((f) => f.message.includes('unpulled proposal')), 'detected pending inbox proposal')
+
+  // Doctor --fix should safely repair mechanical issues (Zone.Identifier, .gitignore, INDEX.md links, stale sync)
+  // while leaving judgment calls (old-idea.md, AGENTS.md lines) intact!
+  const fixOut = runNode([CLI, 'doctor', '--target', cliRepo, '--fix'], REPO_ROOT, {
+    DOCKER_HOST: 'unix:///nonexistent.sock',
+  })
+  assert.match(fixOut, /AUTO-FIXED/)
+  assert.ok(!existsSync(path.join(cliRepo, 'junk.txt:Zone.Identifier')), 'doctor --fix removed Zone.Identifier')
+  assert.match(readFileSync(path.join(cliRepo, '.gitignore'), 'utf8'), /\.notebook-bundle\//, 'doctor --fix repaired .gitignore')
+  assert.match(readFileSync(path.join(cliRepo, 'docs', 'INDEX.md'), 'utf8'), /orphan-note\.md/, 'doctor --fix linked orphan doc')
+  assert.ok(existsSync(path.join(cliRepo, 'docs', 'research', 'old-idea.md')), 'doctor --fix never deletes user research notes')
+
+  // Lint via unified CLI should now pass cleanly
+  assert.match(runNode([CLI, 'lint', '--target', cliRepo], REPO_ROOT), /doc-lint passed/)
 
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {

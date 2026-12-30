@@ -17,13 +17,22 @@ Read INSTALL.md in that repo and guide me through setup for this project.
 
 That's it — the agent auto-detects your stack, `rclone` remotes, and Obsidian/Hermes environment, asks only the 2–3 plain-English questions it can't guess, wires everything up, initializes your Obsidian vault, and verifies the setup.
 
-*(Prefer a terminal wizard? Run `node bin/install.mjs --wizard`.)*
+*(Prefer a terminal? Run `bunx github:itworkedonce/supervision init --wizard` or `npx github:itworkedonce/supervision init --wizard`.)*
 
-Want to upgrade engine scripts later without touching your project's docs or rules?
+### Everyday CLI Commands (`bunx` / `npx` — Zero Install)
 
-```text
-Follow UPGRADE.md from https://github.com/itworkedonce/supervision to upgrade supervision scripts in this repo.
+```bash
+bunx github:itworkedonce/supervision init          # guided wizard or flags
+bunx github:itworkedonce/supervision doctor        # health & drift audit (repo + Obsidian + Hermes)
+bunx github:itworkedonce/supervision doctor --fix  # auto-repair safe mechanical issues
+bunx github:itworkedonce/supervision promote       # cleanly promote seed -> active -> mature
+bunx github:itworkedonce/supervision upgrade       # refresh engine scripts (never touches your docs)
+bunx github:itworkedonce/supervision sync          # compile & sync 01..05.md to Obsidian
+bunx github:itworkedonce/supervision pull          # pull proposals from Obsidian inbox/
+bunx github:itworkedonce/supervision hermes-setup  # one-time Hermes multi-vault server wiring
 ```
+
+*(Works identically with `npx github:itworkedonce/supervision ...` on Node 20+.)*
 
 ---
 
@@ -77,10 +86,21 @@ If you *do* use [Hermes](https://github.com/NousResearch/hermes-agent), pass `--
 
 ---
 
+## Keeping a Project Healthy (`supervision doctor`)
+
+Projects naturally drift after a few weeks of AI coding. Run `supervision doctor` (or tell your coding agent *"Run `supervision doctor` and help me clean up any warnings"*):
+
+- **Repo & Context:** flags `AGENTS.md` bloat pressure (`> 75%` of line budget), unlinked docs, stale `status: proposed` notes (`> 30` days), lingering `docs/plans/`, `.gitignore` gaps, tracked `.env`/bundles, and `:Zone.Identifier` junk.
+- **Obsidian Vault:** checks target reachability, missing starter files, unpulled proposals in `inbox/`, and stale `01..05.md` bundles.
+- **Hermes (opt-in):** verifies live `HERMES_WRITE_SAFE_ROOT` write access and `projects.db` registration.
+- **`--fix` mode:** auto-repairs safe mechanical issues (`.gitignore`, `:Zone.Identifier`, unlinked docs, missing vault files, stale `brain:sync`) while listing judgment calls (pruning `AGENTS.md`, retiring plans) for human/LLM review.
+
+---
+
 ## Manual CLI Usage
 
 ```bash
-node bin/install.mjs \
+bunx github:itworkedonce/supervision init \
   --target /path/to/my-project \
   --name "My Project" \
   --stage seed \
@@ -89,7 +109,7 @@ node bin/install.mjs \
   --init-vault
 ```
 
-Run `node bin/install.mjs --help` for all options.
+Run `bunx github:itworkedonce/supervision --help` for all commands and options.
 
 ## License
 

@@ -26,11 +26,10 @@ Before running the scaffolder, inspect the current working directory (`TARGET_DI
 
 ## Step 2 — Run the Deterministic Scaffolder
 
-Clone `supervision` to a temporary directory (if not already local) and run `bin/install.mjs`:
+Use `bunx` / `npx` directly (or clone `supervision` to `/tmp/supervision` if offline/preferred):
 
 ```bash
-git clone --depth 1 https://github.com/itworkedonce/supervision.git /tmp/supervision
-node /tmp/supervision/bin/install.mjs \
+bunx github:itworkedonce/supervision init \
   --target . \
   --name "<ProjectName>" \
   --stage "<seed|active|mature>" \
@@ -38,7 +37,7 @@ node /tmp/supervision/bin/install.mjs \
   --brain "<BRAIN_TARGET-or-omit>"
 ```
 
-*(Keep `/tmp/supervision` until Step 5 if you plan to run `hermes/setup-hermes.mjs` in Step 4.)*
+*(Fallback without `bunx`: `git clone --depth 1 https://github.com/itworkedonce/supervision.git /tmp/supervision && node /tmp/supervision/bin/supervision.mjs init ...` — keep `/tmp/supervision` until Step 5 if running `hermes-setup` in Step 4.)*
 
 Notes:
 - `bin/install.mjs` is **non-destructive**: it will never overwrite existing user-authored `AGENTS.md`, `docs/*`, or code files unless `--force` is passed.

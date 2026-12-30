@@ -7,27 +7,33 @@
 
 ## Upgrade Steps (For Humans or LLM Agents)
 
+Fastest (zero-clone via `bunx` or `npx`):
+
+```bash
+bunx github:itworkedonce/supervision upgrade
+# or: npx github:itworkedonce/supervision upgrade
+```
+
+Or via temporary git clone:
+
 ```bash
 git clone --depth 1 https://github.com/itworkedonce/supervision.git /tmp/supervision
-node /tmp/supervision/bin/install.mjs --target . --upgrade
+node /tmp/supervision/bin/supervision.mjs upgrade --target .
 rm -rf /tmp/supervision
 ```
 
 Then verify:
 
 ```bash
-node scripts/doc-lint.mjs
-node scripts/sync-notebook.mjs --dry-run
+bunx github:itworkedonce/supervision doctor
 ```
 
 ## Promoting a Project Stage (`seed` -> `active` -> `mature`)
 
 As a project grows from early exploration into structured development:
 
-1. Change `"stage": "seed"` to `"stage": "active"` (or `"mature"`) in `supervision.config.json`.
-2. Ask your coding agent to distill settled decisions from `docs/research/` into:
-   - `.agents/rules/architecture.md`
-   - `docs/ARCHITECTURE.md`
-   - `docs/plans/README.md`
-3. Link `ARCHITECTURE.md` and `plans/README.md` in `docs/INDEX.md`.
-4. Run `node scripts/doc-lint.mjs` and `node scripts/sync-notebook.mjs` — `02-architecture-and-contracts.md` will automatically appear in your Obsidian Project Brain!
+```bash
+bunx github:itworkedonce/supervision promote --to active
+```
+
+This non-destructively scaffolds `.agents/rules/architecture.md`, `docs/ARCHITECTURE.md`, and `docs/plans/README.md`, links them in `docs/INDEX.md`, updates `supervision.config.json`, and verifies `doc-lint`. Then ask your coding agent to fill in settled architecture decisions and run `brain:sync` — `02-architecture-and-contracts.md` will automatically appear in your Obsidian Project Brain!
