@@ -262,6 +262,9 @@ function buildHeader(title, meta, stage, sources) {
   return [
     `# ${title}`,
     '',
+    '> [!warning] Auto-generated from Git — do not edit in Obsidian',
+    '> This reference file is overwritten on every `brain:sync`. Write freeform notes in `notes/` or actionable proposals in `inbox/`.',
+    '',
     `- **Generated:** ${meta.generatedAt}`,
     `- **Stage:** \`${stage}\``,
     `- **Git Commit:** \`${meta.commit}\``,
@@ -270,6 +273,36 @@ function buildHeader(title, meta, stage, sources) {
     '',
     '---',
   ].join('\n')
+}
+
+function parseResearchMeta(relPath, content) {
+  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content)
+  const fields = {}
+  let body = content
+  if (fmMatch) {
+    body = content.slice(fmMatch[0].length)
+    for (const line of fmMatch[1].split(/\r?\n/)) {
+      const m = /^([A-Za-z0-9_-]+):\s*(.+)$/.exec(line.trim())
+      if (m) fields[m[1].toLowerCase()] = m[2].replace(/^['"]|['"]$/g, '').trim()
+    }
+  }
+  const titleMatch = /^#\s+(.+)$/m.exec(body)
+  const title = titleMatch ? titleMatch[1].trim() : fields.topic || path.basename(relPath, '.md')
+  const summaryLine =
+    body
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('#') && !l.startsWith('<!--') && !l.startsWith('>') && !l.startsWith('---')) || ''
+  const cleanSummary = summaryLine.replace(/^[-*]\s+/, '').replaceAll('|', '\\|').slice(0, 160)
+  return {
+    relPath,
+    filename: path.basename(relPath),
+    topic: fields.topic || path.basename(relPath, '.md'),
+    date: fields.date || '—',
+    status: (fields.status || 'proposed').toLowerCase(),
+    title: title.replaceAll('|', '\\|'),
+    summary: cleanSummary || '—',
+  }
 }
 
 // ---------------- Repo Map Extractors (Stack-Agnostic) ----------------
@@ -468,7 +501,7 @@ function createBundleSpecs(config) {
     }
   }
 
-  // 04: Research, Decisions & Audits
+  // 04: Research, Decisions & Audits (status-aware: full text for proposed, compact tables for adopted/superseded)
   {
     const sources = []
     const parts = []
@@ -477,13 +510,50 @@ function createBundleSpecs(config) {
       sources.push('docs/research/README.md')
       parts.push(formatSection('Inbox Protocol & Research Template', 'docs/research/README.md', researchReadme))
     }
+
+    const adoptedRows = []
+    const supersededRows = []
+
     for (const file of researchFiles) {
       const content = readRepoFile(file)
-      if (content !== null) {
-        sources.push(file)
-        parts.push(formatSection(`Research: \`${path.basename(file)}\``, file, content))
+      if (content === null) continue
+      sources.push(file)
+      const meta = parseResearchMeta(file, content)
+      if (meta.status === 'adopted') {
+        adoptedRows.push(`| \`${meta.filename}\` | ${meta.date} | **${meta.title}** — ${meta.summary} |`)
+      } else if (meta.status === 'superseded') {
+        supersededRows.push(`| \`${meta.filename}\` | ${meta.date} | **${meta.title}** — ${meta.summary} |`)
+      } else {
+        parts.push(formatSection(`Active Proposal: \`${meta.filename}\``, file, content))
       }
     }
+
+    if (adoptedRows.length > 0) {
+      parts.push(
+        [
+          `## Adopted Research & Decisions (${adoptedRows.length})`,
+          '',
+          '> Compact index to keep vault context lean. Full notes live in `docs/research/` in Git.',
+          '',
+          '| File | Date | Summary |',
+          '| --- | --- | --- |',
+          ...adoptedRows,
+        ].join('\n'),
+      )
+    }
+
+    if (supersededRows.length > 0) {
+      parts.push(
+        [
+          `## Superseded / Rejected Ideas (${supersededRows.length} — Do Not Re-Propose)`,
+          '',
+          '| File | Date | Reason / Summary |',
+          '| --- | --- | --- |',
+          ...supersededRows,
+        ].join('\n'),
+      )
+    }
+
     for (const file of extraTopLevelDocs) {
       const content = readRepoFile(file)
       if (content !== null) {
@@ -1310,6 +1380,98 @@ function pullFromInbox(transport, dryRun, config) {
   }
 }
 
+// Mirror adopted/superseded status from docs/research/ back into inbox/processed/ so Obsidian Proposals.base stays accurate
+function collectSettledResearchStatuses() {
+  const statusMap = new Map()
+  for (const file of listSortedMarkdownFiles('docs/research', ['README.md'])) {
+    const content = readRepoFile(file)
+    if (!content) continue
+    const meta = parseResearchMeta(file, content)
+    if (meta.status === 'adopted' || meta.status === 'superseded') {
+      statusMap.set(meta.filename.toLowerCase(), meta.status)
+      statusMap.set(`${slugify(meta.topic, 'proposal')}.md`, meta.status)
+    }
+  }
+  return statusMap
+}
+
+function rewriteFrontmatterStatus(markdown, newStatus) {
+  const fmMatch = /^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/.exec(markdown)
+  if (!fmMatch) return null
+  const currentMatch = /^status:\s*(.+)$/m.exec(fmMatch[2])
+  if (!currentMatch) return null
+  const currentVal = currentMatch[1].replace(/^['"]|['"]$/g, '').trim().toLowerCase()
+  if (currentVal === newStatus) return null
+  const updatedFm = fmMatch[2].replace(/^status:\s*.+$/m, `status: ${newStatus}`)
+  return `${fmMatch[1]}${updatedFm}${fmMatch[3]}${markdown.slice(fmMatch[0].length)}`
+}
+
+function syncProcessedProposalStatuses(transport) {
+  if (!transport) return
+  const settled = collectSettledResearchStatuses()
+  if (settled.size === 0) return
+
+  let updatedCount = 0
+
+  if (transport.kind === 'local') {
+    const processedDir = path.join(transport.path, 'inbox', 'processed')
+    if (!existsSync(processedDir)) return
+    for (const entry of readdirSync(processedDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
+      const fullPath = path.join(processedDir, entry.name)
+      const raw = readFileSync(fullPath, 'utf8')
+      const slugName = slugifyMarkdownFilename(entry.name.replace(/-\d{8}-\d{6}(?:-\d+)?(?=\.md$)/i, ''))
+      const meta = parseResearchMeta(entry.name, raw)
+      const targetStatus = settled.get(slugName) || settled.get(`${slugify(meta.topic, 'proposal')}.md`)
+      if (!targetStatus) continue
+      const rewritten = rewriteFrontmatterStatus(raw, targetStatus)
+      if (rewritten) {
+        writeFileSync(fullPath, rewritten, 'utf8')
+        updatedCount += 1
+      }
+    }
+    if (updatedCount > 0) {
+      console.log(`  synced status for ${updatedCount} archived proposal(s) in inbox/processed/ (Proposals.base up to date)`)
+    }
+    return
+  }
+
+  if (!hasRclone()) return
+  const processedRemote = `${transport.remote}/inbox/processed`
+  const list = spawnSync('rclone', ['lsf', processedRemote, '--max-depth', '1', '--files-only', '--include', '*.[mM][dD]'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
+  if (list.status !== 0) return
+  const names = list.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+  if (names.length === 0) return
+
+  const tmpDir = mkdtempSync(path.join(tmpdir(), 'supervision-status-'))
+  try {
+    for (const name of names) {
+      const slugName = slugifyMarkdownFilename(name.replace(/-\d{8}-\d{6}(?:-\d+)?(?=\.md$)/i, ''))
+      if (!settled.has(slugName)) continue
+      const remoteFile = `${processedRemote}/${name}`
+      const cat = spawnSync('rclone', ['cat', remoteFile], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      if (cat.status !== 0) continue
+      const rewritten = rewriteFrontmatterStatus(cat.stdout, settled.get(slugName))
+      if (!rewritten) continue
+      const tmpFile = path.join(tmpDir, name)
+      writeFileSync(tmpFile, rewritten, 'utf8')
+      const up = spawnSync('rclone', ['copyto', tmpFile, remoteFile], { stdio: 'ignore' })
+      if (up.status === 0) updatedCount += 1
+    }
+    if (updatedCount > 0) {
+      console.log(`  synced status for ${updatedCount} archived proposal(s) in ${processedRemote}/`)
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
 function main() {
   const config = loadConfig()
   const options = parseArgs(process.argv.slice(2), config)
@@ -1334,15 +1496,21 @@ function main() {
   }
 
   const meta = getGitMetadata()
+  if (!options.dryRun && meta.branch !== 'main' && meta.branch !== 'master' && meta.branch !== 'unknown') {
+    console.log(`Note: syncing Project Brain from branch "${meta.branch}" (not main/master).`)
+  }
   const files = writeBundle(options.outDir, meta, config)
   printBundleSummary(options.outDir, files)
 
   const code = syncOutbound(options.outDir, transport, options.dryRun, config)
-  if (code === 0 && !options.dryRun && transport && options.registerIndex) {
-    const projectName = config.projectName || path.basename(REPO_ROOT)
-    const stage = config.stage || 'seed'
-    const statusText = `synced (${stage} · \`${meta.commit}\` · ${meta.generatedAt.slice(0, 10)})`
-    updateParentIndex(transport, projectName, statusText)
+  if (code === 0 && !options.dryRun && transport) {
+    syncProcessedProposalStatuses(transport)
+    if (options.registerIndex) {
+      const projectName = config.projectName || path.basename(REPO_ROOT)
+      const stage = config.stage || 'seed'
+      const statusText = `synced (${stage} · \`${meta.commit}\` · ${meta.generatedAt.slice(0, 10)})`
+      updateParentIndex(transport, projectName, statusText)
+    }
   }
   if (code !== 0) process.exitCode = code
 }

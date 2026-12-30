@@ -401,6 +401,110 @@ try {
   // Lint via unified CLI should now pass cleanly
   assert.match(runNode([CLI, 'lint', '--target', cliRepo], REPO_ROOT), /doc-lint passed/)
 
+  // ---------------- Test 7: v0.3.1 compact 04, live processed status sync, bundle budget & git drift ----------------
+  console.log('7. Testing v0.3.1 compact 04 research, processed status sync, bundle size & git drift...')
+  const v31Repo = path.join(sandbox, 'v31-demo')
+  const v31Vault = path.join(sandbox, 'v31-vaults', 'V31-Demo-Brain')
+  mkdirSync(v31Repo, { recursive: true })
+
+  runNode(
+    [CLI, 'init', '--target', v31Repo, '--name', 'V31 Demo', '--stage', 'seed', '--brain', v31Vault, '--init-vault'],
+    REPO_ROOT,
+    { DOCKER_HOST: 'unix:///nonexistent.sock' },
+  )
+
+  // Drop 3 proposals into vault inbox, pull them, then mark one adopted & one superseded
+  writeFileSync(
+    path.join(v31Vault, 'inbox', 'active-feature.md'),
+    '---\ntopic: active-feature\ndate: 2026-12-30\nstatus: proposed\n---\n\n# Active Feature\n\nUNIQUE_PROPOSED_BODY_TOKEN\n',
+    'utf8',
+  )
+  writeFileSync(
+    path.join(v31Vault, 'inbox', 'shipped-design.md'),
+    '---\ntopic: shipped-design\ndate: 2026-12-20\nstatus: proposed\n---\n\n# Shipped Design\n\nShipped cleanly.\n\nVERBOSE_ADOPTED_BODY_SHOULD_NOT_APPEAR\n',
+    'utf8',
+  )
+  writeFileSync(
+    path.join(v31Vault, 'inbox', 'dead-end.md'),
+    '---\ntopic: dead-end\ndate: 2026-12-10\nstatus: proposed\n---\n\n# Dead End Idea\n\nRejected because too slow.\n\nVERBOSE_SUPERSEDED_BODY_SHOULD_NOT_APPEAR\n',
+    'utf8',
+  )
+
+  runNode([CLI, 'pull', '--target', v31Repo], REPO_ROOT)
+
+  // Flip shipped-design -> adopted and dead-end -> superseded in docs/research/
+  const shippedPath = path.join(v31Repo, 'docs', 'research', 'shipped-design.md')
+  writeFileSync(shippedPath, readFileSync(shippedPath, 'utf8').replace('status: proposed', 'status: adopted'), 'utf8')
+  const deadEndPath = path.join(v31Repo, 'docs', 'research', 'dead-end.md')
+  writeFileSync(deadEndPath, readFileSync(deadEndPath, 'utf8').replace('status: proposed', 'status: superseded'), 'utf8')
+
+  // Sync outbound -> verify 04 compaction, warning callout, and inbox/processed/ status mirroring!
+  runNode([CLI, 'sync', '--target', v31Repo], REPO_ROOT)
+
+  const b04 = readFileSync(path.join(v31Vault, '04-research-and-decisions.md'), 'utf8')
+  assert.match(b04, /> \[!warning\] Auto-generated from Git/, 'read-only Obsidian callout banner present')
+  assert.match(b04, /UNIQUE_PROPOSED_BODY_TOKEN/, 'proposed note included in full')
+  assert.match(b04, /Adopted Research & Decisions \(1\)/, 'adopted summary table present')
+  assert.match(b04, /Superseded \/ Rejected Ideas \(1/, 'superseded dead-ends table present')
+  assert.ok(!b04.includes('VERBOSE_ADOPTED_BODY_SHOULD_NOT_APPEAR'), 'adopted body compacted out')
+  assert.ok(!b04.includes('VERBOSE_SUPERSEDED_BODY_SHOULD_NOT_APPEAR'), 'superseded body compacted out')
+
+  // Verify inbox/processed/ frontmatter mirrored adopted & superseded automatically for Proposals.base
+  assert.match(
+    readFileSync(path.join(v31Vault, 'inbox', 'processed', 'shipped-design.md'), 'utf8'),
+    /^status: adopted$/m,
+    'inbox/processed/ shipped-design mirrored status: adopted',
+  )
+  assert.match(
+    readFileSync(path.join(v31Vault, 'inbox', 'processed', 'dead-end.md'), 'utf8'),
+    /^status: superseded$/m,
+    'inbox/processed/ dead-end mirrored status: superseded',
+  )
+  assert.match(
+    readFileSync(path.join(v31Vault, 'inbox', 'processed', 'active-feature.md'), 'utf8'),
+    /^status: proposed$/m,
+    'inbox/processed/ active-feature stayed status: proposed',
+  )
+
+  // Verify doctor git drift check (>= 15 commits since doc update) & 40KB bundle size warning
+  const runGit = (args) =>
+    spawnSync('git', args, {
+      cwd: v31Repo,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    })
+  runGit(['init', '-b', 'main'])
+  runGit(['add', '-A'])
+  runGit(['commit', '-m', 'chore: initial'])
+  for (let i = 1; i <= 15; i += 1) {
+    writeFileSync(path.join(v31Repo, `file${i}.txt`), `v${i}\n`, 'utf8')
+    runGit(['add', `file${i}.txt`])
+    runGit(['commit', '-m', `feat: step ${i}`])
+  }
+  // Artificially inflate bundle file over 40 KB to test bundle size warning
+  writeFileSync(path.join(v31Repo, '.notebook-bundle', '04-research-and-decisions.md'), 'x'.repeat(45 * 1024), 'utf8')
+
+  const driftRes = spawnSync(process.execPath, [CLI, 'doctor', '--target', v31Repo, '--json'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  })
+  const driftJson = JSON.parse(driftRes.stdout)
+  assert.ok(
+    driftJson.findings.some((f) => f.message.includes('15 commits landed since core docs')),
+    'doctor detected 15-commit code-vs-docs drift',
+  )
+  assert.ok(
+    driftJson.findings.some((f) => f.message.includes('exceeds 40 KB token-efficiency target')),
+    'doctor detected oversized bundle > 40 KB',
+  )
+
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {
   rmSync(sandbox, { recursive: true, force: true })

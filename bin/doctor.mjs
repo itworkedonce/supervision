@@ -379,6 +379,41 @@ function main() {
     }
   }
 
+  // 1f-bis. Code-vs-docs drift check (git commits since last core doc/rule update)
+  if (existsSync(path.join(root, '.git'))) {
+    const docPaths = ['AGENTS.md', '.agents/rules', 'docs/ARCHITECTURE.md', 'docs/ROADMAP.md'].filter((p) =>
+      existsSync(path.join(root, p)),
+    )
+    if (docPaths.length > 0) {
+      const lastDoc = spawnSync('git', ['log', '-n', '1', '--format=%H', '--', ...docPaths], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+      const lastSha = (lastDoc.stdout || '').trim()
+      if (lastSha) {
+        const ahead = spawnSync('git', ['rev-list', '--count', `${lastSha}..HEAD`], {
+          cwd: root,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+        const commitsSinceDocs = Number((ahead.stdout || '').trim()) || 0
+        const driftThreshold = Number(config.lint?.docDriftCommitThreshold ?? 15)
+        if (commitsSinceDocs >= driftThreshold) {
+          add(
+            'repo',
+            'warn',
+            `${commitsSinceDocs} commits landed since core docs (AGENTS.md / ROADMAP / ARCHITECTURE) were last updated`,
+            'Do a quick sanity check so your Obsidian Project Brain stays accurate.',
+          )
+          cleanupGuide.push(
+            `Review docs/ROADMAP.md and docs/ARCHITECTURE.md (${commitsSinceDocs} commits since last doc update), then run \`supervision sync\`.`,
+          )
+        }
+      }
+    }
+  }
+
   // 1g. Run doc-lint.mjs itself
   const docLintPath = path.join(root, 'scripts', 'doc-lint.mjs')
   if (!existsSync(docLintPath)) {
@@ -498,6 +533,25 @@ function main() {
       }
     } else {
       add('obsidian', 'warn', 'Project Brain bundles are missing or older than repo docs', 'Run `supervision sync` (or `supervision doctor --fix`).')
+    }
+  }
+
+  // Bundle size budget check (keep 01..05.md tight for local models & mobile Hermes)
+  const bundleDir = path.join(root, '.notebook-bundle')
+  const maxBundleKb = Number(config.brain?.maxBundleKb ?? 40)
+  if (existsSync(bundleDir)) {
+    for (const entry of readdirSync(bundleDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !/^0[1-5]-.*\.md$/.test(entry.name)) continue
+      const kb = statSync(path.join(bundleDir, entry.name)).size / 1024
+      if (kb > maxBundleKb) {
+        add(
+          'obsidian',
+          'warn',
+          `Bundle ${entry.name} is ${kb.toFixed(1)} KB (exceeds ${maxBundleKb} KB token-efficiency target)`,
+          'Consider trimming verbose docs or marking old research notes as adopted/superseded.',
+        )
+        cleanupGuide.push(`Trim sources feeding ${entry.name} (${kb.toFixed(1)} KB > ${maxBundleKb} KB budget).`)
+      }
     }
   }
 

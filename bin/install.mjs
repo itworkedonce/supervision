@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
 const TEMPLATE_ROOT = path.resolve(path.dirname(__filename), '..')
-const TEMPLATE_VERSION = '0.3.0'
+const TEMPLATE_VERSION = '0.3.1'
 const VALID_STAGES = new Set(['seed', 'active', 'mature'])
 const AVAILABLE_PACKS = ['vite-ts', 'python', 'visual-audit', 'upstream-audit', 'github-ci', 'hermes']
 
