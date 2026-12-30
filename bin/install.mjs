@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -42,6 +43,7 @@ function printHelp() {
       `  --packs <a,b>             Comma-separated optional packs: ${AVAILABLE_PACKS.join(', ')}`,
       '  --runner <runner>         Command runner: auto | bun | npm | pnpm | node (default: auto)',
       '  --init-vault              Also run sync-notebook.mjs --init-vault after scaffolding',
+      '  --wizard                  Run the friendly step-by-step interactive setup wizard',
       '  --upgrade                 Upgrade engine scripts only (never overwrites project docs/rules)',
       '  --force                   Allow overwriting existing template files during install',
       '  --dry-run                 Preview changes without writing files',
@@ -61,6 +63,7 @@ function parseArgs(argv) {
     packs: [],
     runner: 'auto',
     initVault: false,
+    wizard: false,
     upgrade: false,
     force: false,
     dryRun: false,
@@ -78,6 +81,7 @@ function parseArgs(argv) {
     if (!arg) continue
     if (arg === '-h' || arg === '--help') opts.help = true
     else if (arg === '--init-vault') opts.initVault = true
+    else if (arg === '--wizard') opts.wizard = true
     else if (arg === '--upgrade') opts.upgrade = true
     else if (arg === '--force') opts.force = true
     else if (arg === '--dry-run') opts.dryRun = true
@@ -398,11 +402,104 @@ function runUpgrade(opts, log) {
   log('Upgrade complete. Project-owned AGENTS.md, rules, and docs were left untouched.')
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2))
+function detectRcloneRemotes() {
+  const res = spawnSync('rclone', ['listremotes'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  if (res.error || res.status !== 0) return []
+  return res.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/:$/, ''))
+    .filter(Boolean)
+}
+
+function detectSuggestedStack(targetDir) {
+  if (existsSync(path.join(targetDir, 'package.json'))) return '1'
+  if (
+    existsSync(path.join(targetDir, 'pyproject.toml')) ||
+    existsSync(path.join(targetDir, 'requirements.txt')) ||
+    existsSync(path.join(targetDir, '__init__.py'))
+  ) {
+    return '2'
+  }
+  return '3'
+}
+
+async function runWizard(opts) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  const ask = async (question, defaultValue = '') => {
+    const suffix = defaultValue ? ` [${defaultValue}]` : ''
+    const answer = (await rl.question(`${question}${suffix}: `)).trim()
+    return answer || defaultValue
+  }
+
+  try {
+    console.log(`\n✨ Welcome to supervision v${TEMPLATE_VERSION} — Guided Setup\n`)
+
+    opts.name = await ask('1. Project name', opts.name || path.basename(opts.target))
+
+    const defaultStack = detectSuggestedStack(opts.target)
+    console.log('\n2. What kind of project is this?')
+    console.log('   1) Web app (Vite / TypeScript / JS)')
+    console.log('   2) Python / ComfyUI custom nodes')
+    console.log('   3) Non-tech / Creative / Research / Other (zero extra tooling)')
+    const stackChoice = await ask('   Choose 1, 2, or 3', defaultStack)
+    const packs = new Set(opts.packs)
+    if (stackChoice === '1') packs.add('vite-ts')
+    else if (stackChoice === '2') packs.add('python')
+
+    console.log('\n3. What stage is this project in?')
+    console.log('   1) Just starting out (seed — minimal docs, no fake architecture)')
+    console.log('   2) Already in progress (active — includes architecture & plans)')
+    const stageChoice = await ask('   Choose 1 or 2', opts.stage === 'active' ? '2' : '1')
+    opts.stage = stageChoice === '2' ? 'active' : 'seed'
+
+    const remotes = detectRcloneRemotes()
+    console.log('\n4. How do you want to connect your Obsidian Project Brain?')
+    console.log(`   1) Local Obsidian folder / Obsidian Sync (e.g. ~/Obsidian/${opts.name}-Brain)`)
+    console.log(
+      `   2) Remote / Self-hosted via rclone${remotes.length > 0 ? ` (detected: ${remotes.join(', ')})` : ''}`,
+    )
+    console.log('   3) Skip Obsidian for now (can connect anytime later)')
+    const brainChoice = await ask('   Choose 1, 2, or 3', remotes.length > 0 ? '2' : '1')
+
+    if (brainChoice === '1') {
+      opts.brain = await ask('   Obsidian vault folder path', `~/Obsidian/${opts.name}-Brain`)
+      const initNow = (await ask('   Create & initialize this Obsidian vault folder now? (Y/n)', 'Y')).toLowerCase()
+      opts.initVault = initNow !== 'n' && initNow !== 'no'
+    } else if (brainChoice === '2') {
+      if (remotes.length === 0) {
+        console.log('   Note: rclone has no remotes configured yet. Run `rclone config` once to add WebDAV/Drive/etc.')
+      }
+      const defaultRemote = remotes[0] || 'myremote'
+      opts.brain = await ask('   rclone vault target', `${defaultRemote}:projects/${opts.name}-Brain`)
+      const initNow = (await ask('   Initialize this remote vault now? (Y/n)', 'Y')).toLowerCase()
+      opts.initVault = initNow !== 'n' && initNow !== 'no'
+    }
+
+    const useHermes = (
+      await ask('\n5. Do you use Hermes as a research bot with this vault? (y/N)', 'N')
+    ).toLowerCase()
+    if (useHermes === 'y' || useHermes === 'yes') {
+      packs.add('hermes')
+    }
+
+    opts.packs = [...packs]
+    console.log('')
+    return opts
+  } finally {
+    rl.close()
+  }
+}
+
+async function main() {
+  const rawArgs = process.argv.slice(2)
+  const opts = parseArgs(rawArgs)
   if (opts.help) {
     printHelp()
     return
+  }
+
+  if (opts.wizard || (rawArgs.length === 0 && process.stdin.isTTY && process.stdout.isTTY)) {
+    await runWizard(opts)
   }
 
   const log = (msg) => console.log(msg)

@@ -6,18 +6,18 @@ Works equally well for **Vite + TypeScript** apps, **Python / ComfyUI** projects
 
 ---
 
-## Quick Start (One-Prompt Install)
+## Quick Start (One-Sentence LLM Install)
 
-Open any coding agent (Claude Code, T3 Code, Antigravity, Codex, Cursor) inside your target project folder and paste:
+Open any coding agent (Claude Code, T3 Code, Antigravity, Codex, Cursor) inside your project folder and paste:
 
 ```text
-Install my supervision AI workflow from https://github.com/itworkedonce/supervision.
-Read INSTALL.md in that repo and follow it step by step for this project.
-Project name: <MyProject>
-Stage: seed (or active)
-Obsidian vault target: <~/Obsidian/MyProject-Brain or myremote:projects/MyProject-Brain>
-Packs: <vite-ts,visual-audit | python | none>
+Install supervision from https://github.com/itworkedonce/supervision.
+Read INSTALL.md in that repo and guide me through setup for this project.
 ```
+
+That's it — the agent auto-detects your stack, `rclone` remotes, and Obsidian/Hermes environment, asks only the 2–3 plain-English questions it can't guess, wires everything up, initializes your Obsidian vault, and verifies the setup.
+
+*(Prefer a terminal wizard? Run `node bin/install.mjs --wizard`.)*
 
 Want to upgrade engine scripts later without touching your project's docs or rules?
 
@@ -73,7 +73,7 @@ Core scripts (`scripts/doc-lint.mjs` & `scripts/sync-notebook.mjs`) require only
 
 The Obsidian Project Brain works great **with no research bot at all** — read `01..05.md` in Obsidian on desktop/mobile, write proposals in `inbox/` using `notes/Proposal Template.md`, or feed `01..05.md` into Claude, ChatGPT, NotebookLM, or an Obsidian AI plugin.
 
-If you *do* use [Hermes](https://github.com/NousResearch/hermes-agent), pass `--packs hermes` and see [hermes/HERMES_SETUP.md](./hermes/HERMES_SETUP.md) + [hermes/skills/project-brain-manager/SKILL.md](./hermes/skills/project-brain-manager/SKILL.md).
+If you *do* use [Hermes](https://github.com/NousResearch/hermes-agent), pass `--packs hermes` and run the plug-and-play one-time setup helper `node hermes/setup-hermes.mjs --apply` (see [hermes/HERMES_SETUP.md](./hermes/HERMES_SETUP.md)).
 
 ---
 

@@ -160,6 +160,37 @@ try {
   assert.match(parentIndex, /My Vite App/)
   assert.ok(!parentIndex.includes('Creative Book'), 'non-hermes local vault did not write parent INDEX.md')
 
+  // ---------------- Test 4: Plug-and-play Hermes one-time setup helper ----------------
+  console.log('4. Testing hermes/setup-hermes.mjs preview & --apply...')
+  const mockVaultRoot = path.join(sandbox, 'mock-hermes-vault')
+  mkdirSync(path.join(mockVaultRoot, 'Personal'), { recursive: true })
+  mkdirSync(path.join(mockVaultRoot, 'LegacyApp-Project-Brain'), { recursive: true })
+  writeFileSync(path.join(mockVaultRoot, 'Personal', '.hermes.md'), '# Personal Vault\n', 'utf8')
+  const mockCompose = path.join(sandbox, 'coolify-hermes.yml')
+  writeFileSync(
+    mockCompose,
+    'services:\n  hermes:\n    environment:\n      - HERMES_WRITE_SAFE_ROOT=/opt/data:/vault/Personal\n',
+    'utf8',
+  )
+
+  const hermesSetup = path.join(REPO_ROOT, 'hermes', 'setup-hermes.mjs')
+  const previewOut = runNode(
+    [hermesSetup, '--vault-root', mockVaultRoot, '--compose', mockCompose, '--remote', 'myvault'],
+    REPO_ROOT,
+  )
+  assert.match(previewOut, /PREVIEW/)
+  assert.ok(!existsSync(path.join(mockVaultRoot, 'projects', '.hermes.md')), 'dry-run wrote nothing')
+
+  runNode(
+    [hermesSetup, '--vault-root', mockVaultRoot, '--compose', mockCompose, '--remote', 'myvault', '--apply'],
+    REPO_ROOT,
+  )
+  assert.ok(existsSync(path.join(mockVaultRoot, 'projects', '.hermes.md')), 'projects/.hermes.md created')
+  assert.match(readFileSync(path.join(mockVaultRoot, 'projects', 'INDEX.md'), 'utf8'), /LegacyApp/)
+  assert.match(readFileSync(path.join(mockVaultRoot, 'Personal', '.hermes.md'), 'utf8'), /\/vault\/projects\/INDEX\.md/)
+  assert.match(readFileSync(mockCompose, 'utf8'), /HERMES_WRITE_SAFE_ROOT=\/opt\/data:\/vault\/Personal:\/vault\/projects/)
+  assert.ok(existsSync(`${mockCompose}.bak`), 'compose backup created')
+
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {
   rmSync(sandbox, { recursive: true, force: true })

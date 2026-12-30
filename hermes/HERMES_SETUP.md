@@ -26,7 +26,24 @@ Repo (server or laptop)
 
 ---
 
-## One-Time Server Setup (Zero Restarts for Future Projects)
+## One-Time Server Setup (Automated Plug-and-Play)
+
+Run the included setup helper to preview and apply all one-time Hermes wiring automatically:
+
+```bash
+# 1. Preview what will be configured (safe dry run):
+node hermes/setup-hermes.mjs
+
+# 2. Apply changes (creates /vault/projects/.hermes.md, INDEX.md, personal vault pointer,
+#    and safely patches HERMES_WRITE_SAFE_ROOT with a .bak backup):
+node hermes/setup-hermes.mjs --apply
+```
+
+If `HERMES_WRITE_SAFE_ROOT` was updated, redeploy/restart your Hermes container once (e.g., in Coolify or `docker compose up -d`). You will never need to restart Hermes again for future projects!
+
+---
+
+## Manual Reference (What `setup-hermes.mjs` Configures)
 
 ### 1. Mount & Allowlist `/vault/projects` in Hermes
 

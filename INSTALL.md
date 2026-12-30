@@ -2,25 +2,27 @@
 
 > This file is a deterministic playbook designed to be read and executed directly by any coding agent (Claude Code, T3 Code, Antigravity, Codex, Cursor, etc.).
 
-## Step 1 — Inspect the Target Repository
+## Step 1 — Auto-Detect Environment & Ask Only What's Missing
 
-Before running the scaffolder, inspect the current working directory (`TARGET_DIR`):
+Before running the scaffolder, inspect the current working directory (`TARGET_DIR`) and local environment:
 
 1. Check whether the directory is **empty / greenfield** or an **existing project**.
-2. Detect the project type and tooling:
+2. Auto-detect stack & packs:
    - `package.json` + `vite.config.*` / `tsconfig.json` -> suggest pack `vite-ts` (and `visual-audit` if it has a frontend UI).
    - `pyproject.toml` / `requirements.txt` / ComfyUI custom node (`__init__.py` with `NODE_CLASS_MAPPINGS`) -> suggest pack `python`.
    - Non-tech / research / writing / creative project -> use **no stack pack** (`seed` stage, zero dependencies).
    - Fork tracking an upstream repo -> optionally add pack `upstream-audit`.
-   - Local Obsidian / Obsidian Sync user -> no bot pack needed (just pass `--brain ~/Obsidian/<ProjectName>-Brain`).
-   - Hermes research agent user -> optionally add pack `hermes`.
-3. Choose the initial **maturity stage** (unless the user specified one):
-   - **`seed`** (default for brand-new or non-tech projects): lean Tier-1 `AGENTS.md`, `ROADMAP.md`, and Obsidian `inbox/` loop — no premature architecture docs.
-   - **`active`** (existing codebase with real directories and conventions): adds `.agents/rules/architecture.md`, `docs/ARCHITECTURE.md`, and `docs/plans/README.md`.
-   - **`mature`** (large/production project with strict contracts and multi-phase gates).
-4. Determine the **Obsidian Project Brain target** (`BRAIN_TARGET`), if provided by the user:
-   - Local folder: e.g. `~/Obsidian/<ProjectName>-Brain`
-   - `rclone` remote: e.g. `<remote>:projects/<ProjectName>-Brain`
+3. Auto-detect Obsidian & optional bot environment:
+   - Check `rclone listremotes` (if installed) to see if a remote vault is already configured.
+   - Check if `~/vault` or a Hermes compose file (`~/coolify-hermes.yml`, `~/docker-compose.hermes.yml`) exists.
+4. **Friendly Guided Interview (only if the user didn't already specify these):**
+   Keep questions short, plain-English, and jargon-free — ask in **one single message**:
+   - **Project name** (default: folder name) and **stage** (`seed` for new/exploratory vs. `active` for existing code).
+   - **Obsidian vault choice:**
+     1. Local folder / Obsidian Sync (e.g., `~/Obsidian/<Name>-Brain` — zero extra tools)
+     2. Existing `rclone` remote (if detected, suggest `<remote>:projects/<Name>-Brain`)
+     3. Skip Obsidian for now
+   - *(Only if Hermes is detected or mentioned)* Whether to enable the optional `hermes` pack and run the one-time Hermes multi-vault setup (`hermes/setup-hermes.mjs`).
 
 ## Step 2 — Run the Deterministic Scaffolder
 
@@ -58,15 +60,18 @@ Never leave placeholder text behind. Based on your inspection of the target repo
 4. **If the `vite-ts` pack was selected** and `package.json` exists:
    - Check whether `oxlint`, `prettier`, `husky`, `lint-staged`, and `@commitlint/*` are already installed. Ask before running `bun add -d` / `npm install -D` if the user didn't explicitly ask to install packages.
 
-## Step 4 — Initialize the Dedicated Obsidian Vault (If `BRAIN_TARGET` Was Provided)
+## Step 4 — Initialize the Dedicated Obsidian Vault (and Optional One-Time Hermes Setup)
 
-Run:
+If `BRAIN_TARGET` was provided, run:
 
 ```bash
 node scripts/sync-notebook.mjs --init-vault
 ```
 
 This creates the project's isolated Obsidian vault structure (`inbox/`, `inbox/processed/`, `notes/`, `BRAIN_RULES.md`, `Proposals.base`, `notes/Proposal Template.md`, `HOME.md`) without overwriting any existing vault files. If the optional `hermes` pack is enabled, it also writes `.hermes.md` and registers the vault in `<parent>/INDEX.md`.
+
+**If the user enabled the `hermes` pack and has not wired `/vault/projects` yet:**
+Run `node /tmp/supervision/hermes/setup-hermes.mjs` (preview first, then `--apply` after showing the plan to the user) before deleting `/tmp/supervision`. This automates creating `/vault/projects/.hermes.md`, `/vault/projects/INDEX.md`, updating the personal vault pointer, and checking/patching `HERMES_WRITE_SAFE_ROOT`.
 
 ## Step 5 — Verify & Report
 
