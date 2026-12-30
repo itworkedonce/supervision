@@ -414,7 +414,24 @@ function main() {
     }
   }
 
-  // 1g. Run doc-lint.mjs itself
+  // 1g. Check vite-ts pack devDependencies (oxlint / prettier) if enabled
+  if (Array.isArray(config.packs) && config.packs.includes('vite-ts')) {
+    const hasOxlint = existsSync(path.join(root, 'node_modules', '.bin', 'oxlint'))
+    if (!hasOxlint) {
+      const useBun = existsSync(path.join(root, 'bun.lock')) || existsSync(path.join(root, 'bun.lockb'))
+      const installCmd = useBun
+        ? 'bun add -d oxlint prettier husky lint-staged @commitlint/cli @commitlint/config-conventional'
+        : 'npm install -D oxlint prettier husky lint-staged @commitlint/cli @commitlint/config-conventional'
+      add(
+        'repo',
+        'warn',
+        'vite-ts pack is enabled but oxlint is not installed yet (`verify:fast` will fail until installed)',
+        `Install with: ${installCmd}`,
+      )
+    }
+  }
+
+  // 1h. Run doc-lint.mjs itself
   const docLintPath = path.join(root, 'scripts', 'doc-lint.mjs')
   if (!existsSync(docLintPath)) {
     add('repo', 'error', 'scripts/doc-lint.mjs is missing', 'Run `supervision upgrade` to restore it.')

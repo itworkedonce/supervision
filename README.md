@@ -17,22 +17,23 @@ Read INSTALL.md in that repo and guide me through setup for this project.
 
 That's it — the agent auto-detects your stack, `rclone` remotes, and Obsidian/Hermes environment, asks only the 2–3 plain-English questions it can't guess, wires everything up, initializes your Obsidian vault, and verifies the setup.
 
-*(Prefer a terminal? Run `bunx github:itworkedonce/supervision init --wizard` or `npx github:itworkedonce/supervision init --wizard`.)*
+*(Prefer a terminal? Run `bunx github:itworkedonce/supervision#main init --wizard` or `npx github:itworkedonce/supervision#main init --wizard`.)*
 
 ### Everyday CLI Commands (`bunx` / `npx` — Zero Install)
 
 ```bash
-bunx github:itworkedonce/supervision init          # guided wizard or flags
-bunx github:itworkedonce/supervision doctor        # health & drift audit (repo + Obsidian + Hermes)
-bunx github:itworkedonce/supervision doctor --fix  # auto-repair safe mechanical issues
-bunx github:itworkedonce/supervision promote       # cleanly promote seed -> active -> mature
-bunx github:itworkedonce/supervision upgrade       # refresh engine scripts (never touches your docs)
-bunx github:itworkedonce/supervision sync          # compile & sync 01..05.md to Obsidian
-bunx github:itworkedonce/supervision pull          # pull proposals from Obsidian inbox/
-bunx github:itworkedonce/supervision hermes-setup  # one-time Hermes multi-vault server wiring
+bunx github:itworkedonce/supervision#main init          # guided wizard or flags
+bunx github:itworkedonce/supervision#main doctor        # health & drift audit (repo + Obsidian + Hermes)
+bunx github:itworkedonce/supervision#main doctor --fix  # auto-repair safe mechanical issues
+bunx github:itworkedonce/supervision#main promote       # cleanly promote seed -> active -> mature
+bunx github:itworkedonce/supervision#main archive       # selectively retire Hermes / INDEX / vault / repo safely
+bunx github:itworkedonce/supervision#main upgrade       # refresh engine scripts (never touches your docs)
+bunx github:itworkedonce/supervision#main sync          # compile & sync 01..05.md to Obsidian
+bunx github:itworkedonce/supervision#main pull          # pull proposals from Obsidian inbox/
+bunx github:itworkedonce/supervision#main hermes-setup  # one-time Hermes multi-vault server wiring
 ```
 
-*(Works identically with `npx github:itworkedonce/supervision ...` on Node 20+.)*
+*(Using `#main` ensures `bunx`/`npx` always fetches the latest release instead of an older cached copy. Works identically with `npx` on Node 20+.)*
 
 ---
 
@@ -100,16 +101,17 @@ Projects naturally drift after a few weeks of AI coding. Run `supervision doctor
 ## Manual CLI Usage
 
 ```bash
-bunx github:itworkedonce/supervision init \
+bunx github:itworkedonce/supervision#main init \
   --target /path/to/my-project \
   --name "My Project" \
   --stage seed \
   --packs vite-ts,github-ci \
+  --install-deps \
   --brain ~/Obsidian/MyProject-Brain \
   --init-vault
 ```
 
-Run `bunx github:itworkedonce/supervision --help` for all commands and options.
+Run `bunx github:itworkedonce/supervision#main --help` for all commands and options.
 
 ## License
 

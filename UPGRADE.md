@@ -10,8 +10,8 @@
 Fastest (zero-clone via `bunx` or `npx`):
 
 ```bash
-bunx github:itworkedonce/supervision upgrade
-# or: npx github:itworkedonce/supervision upgrade
+bunx github:itworkedonce/supervision#main upgrade
+# or: npx github:itworkedonce/supervision#main upgrade
 ```
 
 Or via temporary git clone:
@@ -25,7 +25,7 @@ rm -rf /tmp/supervision
 Then verify:
 
 ```bash
-bunx github:itworkedonce/supervision doctor
+bunx github:itworkedonce/supervision#main doctor
 ```
 
 ## Promoting a Project Stage (`seed` -> `active` -> `mature`)
@@ -33,7 +33,7 @@ bunx github:itworkedonce/supervision doctor
 As a project grows from early exploration into structured development:
 
 ```bash
-bunx github:itworkedonce/supervision promote --to active
+bunx github:itworkedonce/supervision#main promote --to active
 ```
 
 This non-destructively scaffolds `.agents/rules/architecture.md`, `docs/ARCHITECTURE.md`, and `docs/plans/README.md`, links them in `docs/INDEX.md`, updates `supervision.config.json`, and verifies `doc-lint`. Then ask your coding agent to fill in settled architecture decisions and run `brain:sync` — `02-architecture-and-contracts.md` will automatically appear in your Obsidian Project Brain!

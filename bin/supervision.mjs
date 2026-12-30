@@ -24,6 +24,7 @@ function printHelp() {
       '  init [options]         Install supervision into a project (guided wizard if no flags)',
       '  doctor [--fix]         Audit repo, Obsidian vault & Hermes health; --fix repairs safe issues',
       '  promote [--to active]  Promote project stage (seed -> active -> mature) & scaffold docs',
+      '  archive [options]      Selectively archive/retire Hermes, INDEX.md, Obsidian vault, or repo',
       '  upgrade [options]      Refresh managed engine scripts without touching your docs/rules',
       '  sync [options]         Compile and sync Project Brain bundles (01..05.md) to Obsidian',
       '  pull [options]         Pull proposals from Obsidian inbox/ into docs/research/',
@@ -100,6 +101,11 @@ function main() {
 
     case 'promote':
       runScript(path.join(BIN_DIR, 'promote.mjs'), rest)
+      return
+
+    case 'archive':
+    case 'retire':
+      runScript(path.join(BIN_DIR, 'archive.mjs'), rest)
       return
 
     case 'hermes-setup':

@@ -29,7 +29,7 @@ Before running the scaffolder, inspect the current working directory (`TARGET_DI
 Use `bunx` / `npx` directly (or clone `supervision` to `/tmp/supervision` if offline/preferred):
 
 ```bash
-bunx github:itworkedonce/supervision init \
+bunx github:itworkedonce/supervision#main init \
   --target . \
   --name "<ProjectName>" \
   --stage "<seed|active|mature>" \
@@ -37,7 +37,7 @@ bunx github:itworkedonce/supervision init \
   --brain "<BRAIN_TARGET-or-omit>"
 ```
 
-*(Fallback without `bunx`: `git clone --depth 1 https://github.com/itworkedonce/supervision.git /tmp/supervision && node /tmp/supervision/bin/supervision.mjs init ...` — keep `/tmp/supervision` until Step 5 if running `hermes-setup` in Step 4.)*
+*(Add `--install-deps` if the user wants `vite-ts` guardrail packages installed immediately. Fallback without `bunx`: `git clone --depth 1 https://github.com/itworkedonce/supervision.git /tmp/supervision && node /tmp/supervision/bin/supervision.mjs init ...` — keep `/tmp/supervision` until Step 5 if running `hermes-setup` in Step 4.)*
 
 Notes:
 - `bin/install.mjs` is **non-destructive**: it will never overwrite existing user-authored `AGENTS.md`, `docs/*`, or code files unless `--force` is passed.

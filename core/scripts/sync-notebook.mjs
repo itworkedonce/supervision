@@ -1406,11 +1406,28 @@ function rewriteFrontmatterStatus(markdown, newStatus) {
   return `${fmMatch[1]}${updatedFm}${fmMatch[3]}${markdown.slice(fmMatch[0].length)}`
 }
 
-function syncProcessedProposalStatuses(transport) {
+function loadStatusCache(outDir) {
+  const cachePath = path.join(outDir, '.status-cache.json')
+  if (!existsSync(cachePath)) return {}
+  try {
+    return JSON.parse(readFileSync(cachePath, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+function saveStatusCache(outDir, cache) {
+  mkdirSync(outDir, { recursive: true })
+  writeFileSync(path.join(outDir, '.status-cache.json'), `${JSON.stringify(cache, null, 2)}\n`, 'utf8')
+}
+
+function syncProcessedProposalStatuses(transport, outDir) {
   if (!transport) return
   const settled = collectSettledResearchStatuses()
   if (settled.size === 0) return
 
+  const cache = loadStatusCache(outDir)
+  let cacheChanged = false
   let updatedCount = 0
 
   if (transport.kind === 'local') {
@@ -1419,17 +1436,25 @@ function syncProcessedProposalStatuses(transport) {
     for (const entry of readdirSync(processedDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
       const fullPath = path.join(processedDir, entry.name)
-      const raw = readFileSync(fullPath, 'utf8')
       const slugName = slugifyMarkdownFilename(entry.name.replace(/-\d{8}-\d{6}(?:-\d+)?(?=\.md$)/i, ''))
+      const expectedFromName = settled.get(slugName)
+      if (expectedFromName && cache[entry.name] === expectedFromName) continue
+
+      const raw = readFileSync(fullPath, 'utf8')
       const meta = parseResearchMeta(entry.name, raw)
-      const targetStatus = settled.get(slugName) || settled.get(`${slugify(meta.topic, 'proposal')}.md`)
+      const targetStatus = expectedFromName || settled.get(`${slugify(meta.topic, 'proposal')}.md`)
       if (!targetStatus) continue
       const rewritten = rewriteFrontmatterStatus(raw, targetStatus)
       if (rewritten) {
         writeFileSync(fullPath, rewritten, 'utf8')
         updatedCount += 1
       }
+      if (cache[entry.name] !== targetStatus) {
+        cache[entry.name] = targetStatus
+        cacheChanged = true
+      }
     }
+    if (cacheChanged) saveStatusCache(outDir, cache)
     if (updatedCount > 0) {
       console.log(`  synced status for ${updatedCount} archived proposal(s) in inbox/processed/ (Proposals.base up to date)`)
     }
@@ -1449,21 +1474,37 @@ function syncProcessedProposalStatuses(transport) {
     .filter(Boolean)
   if (names.length === 0) return
 
+  const pendingNames = names.filter((name) => {
+    const slugName = slugifyMarkdownFilename(name.replace(/-\d{8}-\d{6}(?:-\d+)?(?=\.md$)/i, ''))
+    const targetStatus = settled.get(slugName)
+    return Boolean(targetStatus && cache[name] !== targetStatus)
+  })
+  if (pendingNames.length === 0) return
+
   const tmpDir = mkdtempSync(path.join(tmpdir(), 'supervision-status-'))
   try {
-    for (const name of names) {
+    for (const name of pendingNames) {
       const slugName = slugifyMarkdownFilename(name.replace(/-\d{8}-\d{6}(?:-\d+)?(?=\.md$)/i, ''))
-      if (!settled.has(slugName)) continue
+      const targetStatus = settled.get(slugName)
       const remoteFile = `${processedRemote}/${name}`
       const cat = spawnSync('rclone', ['cat', remoteFile], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       if (cat.status !== 0) continue
-      const rewritten = rewriteFrontmatterStatus(cat.stdout, settled.get(slugName))
-      if (!rewritten) continue
+      const rewritten = rewriteFrontmatterStatus(cat.stdout, targetStatus)
+      if (!rewritten) {
+        cache[name] = targetStatus
+        cacheChanged = true
+        continue
+      }
       const tmpFile = path.join(tmpDir, name)
       writeFileSync(tmpFile, rewritten, 'utf8')
       const up = spawnSync('rclone', ['copyto', tmpFile, remoteFile], { stdio: 'ignore' })
-      if (up.status === 0) updatedCount += 1
+      if (up.status === 0) {
+        updatedCount += 1
+        cache[name] = targetStatus
+        cacheChanged = true
+      }
     }
+    if (cacheChanged) saveStatusCache(outDir, cache)
     if (updatedCount > 0) {
       console.log(`  synced status for ${updatedCount} archived proposal(s) in ${processedRemote}/`)
     }
@@ -1504,7 +1545,7 @@ function main() {
 
   const code = syncOutbound(options.outDir, transport, options.dryRun, config)
   if (code === 0 && !options.dryRun && transport) {
-    syncProcessedProposalStatuses(transport)
+    syncProcessedProposalStatuses(transport, options.outDir)
     if (options.registerIndex) {
       const projectName = config.projectName || path.basename(REPO_ROOT)
       const stage = config.stage || 'seed'

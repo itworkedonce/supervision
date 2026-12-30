@@ -505,6 +505,101 @@ try {
     'doctor detected oversized bundle > 40 KB',
   )
 
+  // Verify status cache was written in .notebook-bundle/.status-cache.json
+  const statusCache = JSON.parse(readFileSync(path.join(v31Repo, '.notebook-bundle', '.status-cache.json'), 'utf8'))
+  assert.equal(statusCache['shipped-design.md'], 'adopted', 'status cache recorded adopted status')
+  assert.equal(statusCache['dead-end.md'], 'superseded', 'status cache recorded superseded status')
+
+  // ---------------- Test 8: v0.4.0 vite-ts dep doctor warning & selective safety-first archive ----------------
+  console.log('8. Testing v0.4.0 vite-ts dep check & selective safety-first supervision archive...')
+  const archBase = path.join(sandbox, 'arch-workspace')
+  const archRepo = path.join(archBase, 'archive-me')
+  const archVaultsRoot = path.join(sandbox, 'arch-vaults', 'projects')
+  const archVault = path.join(archVaultsRoot, 'Archive-Me-Brain')
+  mkdirSync(archRepo, { recursive: true })
+  const archDb = path.join(sandbox, 'arch-projects.db')
+  spawnSync(
+    'python3',
+    [
+      '-c',
+      `import sqlite3; c=sqlite3.connect('${archDb}'); c.executescript("CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT, icon TEXT, color TEXT, board_slug TEXT, primary_path TEXT, created_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0); CREATE TABLE project_folders (project_id TEXT NOT NULL, path TEXT NOT NULL, label TEXT, is_primary INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL, PRIMARY KEY (project_id, path));"); c.commit()`,
+    ],
+    { stdio: 'inherit' },
+  )
+
+  runNode(
+    [
+      CLI,
+      'init',
+      '--target',
+      archRepo,
+      '--name',
+      'Archive Me',
+      '--stage',
+      'seed',
+      '--packs',
+      'vite-ts,hermes',
+      '--brain',
+      archVault,
+      '--init-vault',
+    ],
+    REPO_ROOT,
+    { SUPERVISION_HERMES_PROJECTS_DB: archDb, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  )
+
+  // Doctor should flag missing oxlint for vite-ts pack before deps are installed
+  const viteDocRes = spawnSync(process.execPath, [CLI, 'doctor', '--target', archRepo, '--json'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  })
+  const viteDocJson = JSON.parse(viteDocRes.stdout)
+  assert.ok(
+    viteDocJson.findings.some((f) => f.message.includes('oxlint is not installed yet')),
+    'doctor flagged missing vite-ts oxlint dependency',
+  )
+
+  // Safety check: archive --delete without --confirm MUST fail and touch nothing
+  const refusedDelete = spawnSync(process.execPath, [CLI, 'archive', '--target', archRepo, '--vault', '--delete'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  })
+  assert.equal(refusedDelete.status, 1, 'archive --delete refused without --confirm')
+  assert.ok(existsSync(archVault), 'vault untouched after refused delete')
+
+  // Safety check: archive --repo without --confirm MUST fail and touch nothing
+  const refusedRepo = spawnSync(process.execPath, [CLI, 'archive', '--target', archRepo, '--repo'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, DOCKER_HOST: 'unix:///nonexistent.sock' },
+  })
+  assert.equal(refusedRepo.status, 1, 'archive --repo refused without --confirm')
+  assert.ok(existsSync(archRepo), 'repo untouched after refused archive')
+
+  // Safe non-destructive --all-safe (--hermes --index --vault): preserves repo, archives vault/INDEX/Hermes
+  runNode([CLI, 'archive', '--target', archRepo, '--all-safe'], REPO_ROOT, {
+    SUPERVISION_HERMES_PROJECTS_DB: archDb,
+    DOCKER_HOST: 'unix:///nonexistent.sock',
+  })
+  assert.ok(existsSync(archRepo), 'local repo preserved by --all-safe')
+  assert.ok(!existsSync(archVault), 'vault moved out of active folder')
+  assert.ok(existsSync(path.join(archVaultsRoot, '_archived', 'Archive-Me-Brain')), 'vault archived into _archived/')
+  assert.match(readFileSync(path.join(archVaultsRoot, 'INDEX.md'), 'utf8'), /archived \(/, 'INDEX.md marked archived')
+  const dbArch = spawnSync(
+    'python3',
+    ['-c', `import sqlite3; c=sqlite3.connect('${archDb}'); print(c.execute("SELECT slug, archived FROM projects").fetchall())`],
+    { encoding: 'utf8' },
+  )
+  assert.match(dbArch.stdout, /'archive-me', 1/, 'Hermes projects.db set archived=1 (non-destructive)')
+
+  // Confirmed --repo moves repo safely into _archived/
+  runNode([CLI, 'archive', '--target', archRepo, '--repo', '--confirm', 'Archive Me'], REPO_ROOT, {
+    DOCKER_HOST: 'unix:///nonexistent.sock',
+  })
+  assert.ok(!existsSync(archRepo), 'repo moved out of active workspace')
+  assert.ok(existsSync(path.join(archBase, '_archived', 'archive-me')), 'repo archived into _archived/')
+
   console.log('\nALL SMOKE TESTS PASSED!')
 } finally {
   rmSync(sandbox, { recursive: true, force: true })

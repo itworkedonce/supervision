@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const __filename = fileURLToPath(import.meta.url)
 const TEMPLATE_ROOT = path.resolve(path.dirname(__filename), '..')
-const TEMPLATE_VERSION = '0.3.1'
+const TEMPLATE_VERSION = '0.4.0'
 const VALID_STAGES = new Set(['seed', 'active', 'mature'])
 const AVAILABLE_PACKS = ['vite-ts', 'python', 'visual-audit', 'upstream-audit', 'github-ci', 'hermes']
 
@@ -43,6 +43,7 @@ function printHelp() {
       `  --packs <a,b>             Comma-separated optional packs: ${AVAILABLE_PACKS.join(', ')}`,
       '  --runner <runner>         Command runner: auto | bun | npm | pnpm | node (default: auto)',
       '  --init-vault              Also run sync-notebook.mjs --init-vault after scaffolding',
+      '  --install-deps            Install recommended devDependencies for selected packs (e.g., vite-ts)',
       '  --wizard                  Run the friendly step-by-step interactive setup wizard',
       '  --upgrade                 Upgrade engine scripts only (never overwrites project docs/rules)',
       '  --force                   Allow overwriting existing template files during install',
@@ -63,6 +64,7 @@ function parseArgs(argv) {
     packs: [],
     runner: 'auto',
     initVault: false,
+    installDeps: false,
     wizard: false,
     upgrade: false,
     force: false,
@@ -81,6 +83,7 @@ function parseArgs(argv) {
     if (!arg) continue
     if (arg === '-h' || arg === '--help') opts.help = true
     else if (arg === '--init-vault') opts.initVault = true
+    else if (arg === '--install-deps') opts.installDeps = true
     else if (arg === '--wizard') opts.wizard = true
     else if (arg === '--upgrade') opts.upgrade = true
     else if (arg === '--force') opts.force = true
@@ -456,8 +459,13 @@ async function runWizard(opts) {
     console.log('   3) Non-tech / Creative / Research / Other (zero extra tooling)')
     const stackChoice = await ask('   Choose 1, 2, or 3', defaultStack)
     const packs = new Set(opts.packs)
-    if (stackChoice === '1') packs.add('vite-ts')
-    else if (stackChoice === '2') packs.add('python')
+    if (stackChoice === '1') {
+      packs.add('vite-ts')
+      const installNow = (
+        await ask('   Install Vite/TS guardrail packages (oxlint, prettier, husky, commitlint) now? (Y/n)', 'Y')
+      ).toLowerCase()
+      opts.installDeps = installNow !== 'n' && installNow !== 'no'
+    } else if (stackChoice === '2') packs.add('python')
 
     console.log('\n3. What stage is this project in?')
     console.log('   1) Just starting out (seed — minimal docs, no fake architecture)')
@@ -640,16 +648,29 @@ async function main() {
     }
   }
 
+  // 5b. Optional devDependencies install for vite-ts pack
+  if (opts.installDeps && opts.packs.includes('vite-ts') && !opts.dryRun) {
+    const devPkgs = ['oxlint', 'prettier', 'husky', 'lint-staged', '@commitlint/cli', '@commitlint/config-conventional']
+    const useBun = runner === 'bun'
+    const cmdBin = useBun ? 'bun' : runner === 'pnpm' ? 'pnpm' : 'npm'
+    const cmdArgs = useBun ? ['add', '-d', ...devPkgs] : runner === 'pnpm' ? ['add', '-D', ...devPkgs] : ['install', '-D', ...devPkgs]
+    log(`\nInstalling vite-ts guardrail packages via ${cmdBin}...`)
+    const inst = spawnSync(cmdBin, cmdArgs, { cwd: opts.target, stdio: 'inherit' })
+    if (inst.status !== 0) {
+      log(`Warning: package install exited with ${inst.status ?? 1}. You can re-run it manually anytime.`)
+    }
+  }
+
   log('\nDone! Next steps:')
   log(`  1. Tailor AGENTS.md and docs/ROADMAP.md for ${opts.name}`)
   log(`  2. Verify: ${cmds.docLint}`)
   log(`  3. Preview Project Brain bundle: ${cmds.sync} --dry-run`)
-  if (opts.packs.includes('vite-ts')) {
+  if (opts.packs.includes('vite-ts') && !opts.installDeps) {
     const devInstall =
       runner === 'bun'
         ? 'bun add -d oxlint prettier husky lint-staged @commitlint/cli @commitlint/config-conventional'
         : 'npm install -D oxlint prettier husky lint-staged @commitlint/cli @commitlint/config-conventional'
-    log(`  4. (vite-ts pack) Install dev guardrails if not yet installed:\n     ${devInstall}`)
+    log(`  4. (vite-ts pack) Install dev guardrails when ready:\n     ${devInstall}`)
   }
 }
 
