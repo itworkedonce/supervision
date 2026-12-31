@@ -30,6 +30,7 @@
 - **Routine Turns:** `{{VERIFY_FAST_CMD}}`
 - **Before Merging / Releases:** `{{VERIFY_ALL_CMD}}`
 - **Docs & Brain Sync:** Whenever `AGENTS.md`, `.agents/rules/*.md`, or `docs/**/*.md` changes, link new docs in `docs/INDEX.md`, run `{{DOC_LINT_CMD}}`, and run `{{SYNC_CMD}}`.
+- **Lifecycle CLI (when asked to check health, promote, archive, or upgrade):** `bunx github:itworkedonce/supervision#main <doctor|promote|archive|upgrade>` (or `npx`).
 
 ## Progressive Disclosure
 
