@@ -5,7 +5,14 @@ My coding agents wake up with total amnesia every morning and wander off if left
 So I built this for myself: two connected places that keep thinking and building out of each other's way.
 
 - **Obsidian (one small vault per project):** Holds 4 or 5 read-only briefings (`01` to `05`) synced from Git, a private `notes/` folder for rough thoughts, and an `inbox/` tray for ideas ready to build. Works solo or with a research bot (I use Hermes).
-- **Git (the project itself):** Keeps a short `AGENTS.md` (capped at 120 lines), pulls from `inbox/` only when asked, and runs `doc-lint` and `doctor` so discipline runs on checks instead of willpower. New projects start light (`seed`) and only add formal architecture once real code earns it (`promote`).
+- **Git (the project itself):** Keeps context layered instead of dumping everything into one huge prompt, pulls from `inbox/` only when asked, and runs `doc-lint` and `doctor` so discipline runs on checks instead of willpower. New projects start light (`seed`) and add formal architecture once real code earns it (`promote`).
+
+```text
+AGENTS.md          # short constitution (<= 120 lines), always loaded
+.agents/rules/     # deeper stack and domain rules, loaded on demand
+.agents/skills/    # repeatable runbooks (verify, sync, audits)
+docs/              # INDEX.md, ROADMAP.md, ARCHITECTURE.md, plans/, research/
+```
 
 Opinionated personal workflow for juggling up to five real projects while keeping context small. Obsidian is the one fixed piece; everything else (Vite, Python, `rclone`, Hermes) is optional. Sharing it in case parts of it fit how you work too.
 
