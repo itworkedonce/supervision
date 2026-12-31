@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220" viewBox="0 0 1200 220" role="img" aria-label="How the coding agent is guided each turn">
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#8b949e"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="220" rx="18" fill="#0d1117"/>
+
+  <rect x="34" y="64" width="166" height="92" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="117" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#e6edf3">Every turn</text>
+  <text x="117" y="132" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">coding session</text>
+
+  <line x1="200" y1="110" x2="244" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+
+  <rect x="252" y="54" width="234" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <text x="369" y="96" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#e6edf3">AGENTS.md</text>
+  <text x="369" y="122" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">&lt;= 120 lines, ~1k tokens</text>
+  <text x="369" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">always loaded</text>
+
+  <line x1="486" y1="110" x2="554" y2="110" stroke="#8b949e" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arr2)"/>
+  <text x="520" y="92" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">if needed</text>
+
+  <rect x="562" y="54" width="224" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <text x="674" y="94" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">.agents/rules/</text>
+  <text x="674" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">.agents/skills/</text>
+  <text x="674" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">loaded on demand</text>
+
+  <line x1="786" y1="110" x2="824" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+
+  <rect x="832" y="64" width="144" height="92" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+  <text x="904" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e6edf3">Code + docs/</text>
+  <text x="904" y="132" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">changes</text>
+
+  <line x1="976" y1="110" x2="1010" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+
+  <rect x="1018" y="54" width="150" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <text x="1093" y="96" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">doc-lint</text>
+  <text x="1093" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">doctor</text>
+  <text x="1093" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">checks &amp; nudges</text>
+</svg>

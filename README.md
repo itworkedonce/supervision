@@ -6,31 +6,17 @@ My coding agents kept starting every session with total amnesia, and my best ide
 
 ### Thinking ↔ Building
 
-```mermaid
-flowchart LR
-  subgraph O["Obsidian (1 small vault / project)"]
-    B["01..05 briefings (read-only)"]
-    N["notes/ (rough thoughts)"]
-    I["inbox/ (ready ideas)"]
-  end
-  subgraph G["Git (project repo)"]
-    R["docs/research/ (proposed -> adopted | superseded)"]
-    A["AGENTS.md · .agents/ · docs/"]
-  end
-  I -- "pull" --> R
-  R --> A
-  A -- "sync" --> B
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/thinking-building-dark.svg">
+  <img alt="Thinking and Building diagram between Obsidian and Git" src="./assets/thinking-building-light.svg" width="100%">
+</picture>
 
 ### How the Agent Is Guided
 
-```mermaid
-flowchart LR
-  T["Every turn"] --> A["AGENTS.md (<= 120 lines, always loaded)"]
-  A -- "only when needed" --> R[".agents/rules/ · .agents/skills/"]
-  R --> C["Code + docs/"]
-  C --> V["doc-lint + doctor (checks & nudges)"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/agent-guidance-dark.svg">
+  <img alt="How the coding agent is guided each turn" src="./assets/agent-guidance-light.svg" width="100%">
+</picture>
 
 - **Obsidian (one small vault per project):** 4 or 5 read-only briefings (`01` to `05`) synced from Git, a `notes/` folder for rough thoughts, and an `inbox/` folder for proposals ready to build. Works solo or with a research bot (I use Hermes).
 - **Git (the project repo):** Layered context instead of one giant prompt, `inbox/` pulls only when I ask, and `doc-lint` + `doctor` to catch drift automatically. New projects start light (`seed`) and add formal architecture once real code earns it (`promote`).
