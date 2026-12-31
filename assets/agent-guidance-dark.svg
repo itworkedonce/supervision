@@ -1,40 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220" viewBox="0 0 1200 220" role="img" aria-label="How the coding agent is guided each turn">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="214" viewBox="0 0 1200 214" role="img" aria-label="How the coding agent is guided each turn">
   <defs>
-    <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#8b949e"/>
+    <marker id="arr-a" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#ff9d00"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#00d2a8"/>
+    </marker>
+    <marker id="arr-w" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#6e6e6e"/>
     </marker>
   </defs>
-  <rect width="1200" height="220" rx="18" fill="#0d1117"/>
 
-  <rect x="34" y="64" width="166" height="92" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
-  <text x="117" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#e6edf3">Every turn</text>
-  <text x="117" y="132" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">coding session</text>
+  <rect width="1200" height="214" rx="6" fill="#1e1e1e" stroke="#3c3c3c" stroke-width="1"/>
+  <rect x="0" y="0" width="1200" height="28" rx="6" fill="#2f2f2f"/>
+  <rect x="0" y="18" width="1200" height="10" fill="#2f2f2f"/>
+  <line x1="0" y1="28" x2="1200" y2="28" stroke="#3c3c3c" stroke-width="1"/>
+  <circle cx="18" cy="14" r="4.5" fill="#00d2a8"/>
+  <text x="32" y="18" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#e5e5e5">AGENT CHAIN · DEVICE RACK</text>
+  <text x="1182" y="18" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#787878">PROGRESSIVE DISCLOSURE</text>
 
-  <line x1="200" y1="110" x2="244" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+  <!-- Device 1: Every turn -->
+  <rect x="28" y="54" width="154" height="132" rx="3" fill="#303030" stroke="#474747" stroke-width="1.2"/>
+  <rect x="28" y="54" width="154" height="24" rx="3" fill="#393939"/>
+  <rect x="28" y="70" width="154" height="8" fill="#393939"/>
+  <line x1="28" y1="78" x2="182" y2="78" stroke="#474747" stroke-width="1"/>
+  <circle cx="42" cy="66" r="4.5" fill="#ff9d00"/>
+  <text x="53" y="70" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8" fill="#9e9e9e">INPUT</text>
+  <text x="105" y="122" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e5e5e5">Every turn</text>
+  <text x="105" y="148" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#787878">new chat</text>
 
-  <rect x="252" y="54" width="234" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
-  <text x="369" y="96" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#e6edf3">AGENTS.md</text>
-  <text x="369" y="122" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#8b949e">&lt;= 120 lines, ~1k tokens</text>
-  <text x="369" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">always loaded</text>
+  <line x1="182" y1="120" x2="218" y2="120" stroke="#ff9d00" stroke-width="2" marker-end="url(#arr-a)"/>
 
-  <line x1="486" y1="110" x2="554" y2="110" stroke="#8b949e" stroke-width="2.4" stroke-dasharray="6 4" marker-end="url(#arr2)"/>
-  <text x="520" y="92" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8b949e">if needed</text>
+  <!-- Device 2: AGENTS.md -->
+  <rect x="224" y="54" width="234" height="132" rx="3" fill="#303030" stroke="#474747" stroke-width="1.2"/>
+  <rect x="224" y="54" width="234" height="24" rx="3" fill="#393939"/>
+  <rect x="224" y="70" width="234" height="8" fill="#393939"/>
+  <line x1="224" y1="78" x2="458" y2="78" stroke="#474747" stroke-width="1"/>
+  <circle cx="238" cy="66" r="4.5" fill="#ff9d00"/>
+  <text x="249" y="70" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8" fill="#ff9d00">ALWAYS ON</text>
+  <text x="341" y="120" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="17" font-weight="700" fill="#e5e5e5">AGENTS.md</text>
+  <text x="341" y="146" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" fill="#9e9e9e">&lt;= 120 lines · ~1k tokens</text>
+  <rect x="282" y="159" width="118" height="16" rx="2" fill="#232323"/>
+  <rect x="282" y="159" width="18" height="16" rx="2" fill="#ff9d00"/>
 
-  <rect x="562" y="54" width="224" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
-  <text x="674" y="94" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">.agents/rules/</text>
-  <text x="674" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">.agents/skills/</text>
-  <text x="674" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">loaded on demand</text>
+  <line x1="458" y1="120" x2="532" y2="120" stroke="#00d2a8" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-t)"/>
+  <text x="495" y="106" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" fill="#00d2a8">IF NEEDED</text>
 
-  <line x1="786" y1="110" x2="824" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+  <!-- Device 3: rules & skills -->
+  <rect x="538" y="54" width="224" height="132" rx="3" fill="#303030" stroke="#474747" stroke-width="1.2"/>
+  <rect x="538" y="54" width="224" height="24" rx="3" fill="#393939"/>
+  <rect x="538" y="70" width="224" height="8" fill="#393939"/>
+  <line x1="538" y1="78" x2="762" y2="78" stroke="#474747" stroke-width="1"/>
+  <circle cx="552" cy="66" r="4.5" fill="#00d2a8"/>
+  <text x="563" y="70" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8" fill="#00d2a8">ON DEMAND</text>
+  <text x="650" y="116" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#e5e5e5">.agents/rules/</text>
+  <text x="650" y="140" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#e5e5e5">.agents/skills/</text>
+  <text x="650" y="164" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#787878">zero tokens until called</text>
 
-  <rect x="832" y="64" width="144" height="92" rx="12" fill="#161b22" stroke="#30363d" stroke-width="2"/>
-  <text x="904" y="106" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#e6edf3">Code + docs/</text>
-  <text x="904" y="132" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">changes</text>
+  <line x1="762" y1="120" x2="798" y2="120" stroke="#6e6e6e" stroke-width="2" marker-end="url(#arr-w)"/>
 
-  <line x1="976" y1="110" x2="1010" y2="110" stroke="#8b949e" stroke-width="2.4" marker-end="url(#arr2)"/>
+  <!-- Device 4: Code + docs -->
+  <rect x="804" y="54" width="166" height="132" rx="3" fill="#303030" stroke="#474747" stroke-width="1.2"/>
+  <rect x="804" y="54" width="166" height="24" rx="3" fill="#393939"/>
+  <rect x="804" y="70" width="166" height="8" fill="#393939"/>
+  <line x1="804" y1="78" x2="970" y2="78" stroke="#474747" stroke-width="1"/>
+  <circle cx="818" cy="66" r="4.5" fill="#555555"/>
+  <text x="829" y="70" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8" fill="#9e9e9e">WORK</text>
+  <text x="887" y="122" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#e5e5e5">Code + docs/</text>
+  <text x="887" y="148" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#787878">scoped edits</text>
 
-  <rect x="1018" y="54" width="150" height="112" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
-  <text x="1093" y="96" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">doc-lint</text>
-  <text x="1093" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#e6edf3">doctor</text>
-  <text x="1093" y="144" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#8b949e">checks &amp; nudges</text>
+  <line x1="970" y1="120" x2="1006" y2="120" stroke="#ff9d00" stroke-width="2" marker-end="url(#arr-a)"/>
+
+  <!-- Device 5: Checks -->
+  <rect x="1012" y="54" width="160" height="132" rx="3" fill="#303030" stroke="#474747" stroke-width="1.2"/>
+  <rect x="1012" y="54" width="160" height="24" rx="3" fill="#393939"/>
+  <rect x="1012" y="70" width="160" height="8" fill="#393939"/>
+  <line x1="1012" y1="78" x2="1172" y2="78" stroke="#474747" stroke-width="1"/>
+  <circle cx="1026" cy="66" r="4.5" fill="#ff9d00"/>
+  <text x="1037" y="70" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" letter-spacing="0.8" fill="#ff9d00">VERIFY</text>
+  <text x="1092" y="116" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#e5e5e5">doc-lint</text>
+  <text x="1092" y="140" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#e5e5e5">doctor</text>
+  <text x="1092" y="164" text-anchor="middle" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#787878">checks &amp; nudges</text>
 </svg>

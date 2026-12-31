@@ -1,44 +1,94 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-label="Thinking and Building diagram between Obsidian and Git">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="404" viewBox="0 0 1200 404" role="img" aria-label="Thinking and Building diagram between Obsidian and Git">
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#4b5563"/>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#e67e00"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#008c72"/>
+    </marker>
+    <marker id="arr-wire" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#787878"/>
     </marker>
   </defs>
-  <rect width="1200" height="420" rx="18" fill="#ffffff"/>
 
-  <rect x="36" y="34" width="460" height="352" rx="16" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2"/>
-  <text x="266" y="72" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1f2328">Obsidian (1 small vault / project)</text>
+  <!-- Live outer canvas -->
+  <rect width="1200" height="404" rx="6" fill="#d8d8d8" stroke="#b2b2b2" stroke-width="1"/>
+  <!-- Top transport micro-bar -->
+  <rect x="0" y="0" width="1200" height="28" rx="6" fill="#ececec"/>
+  <rect x="0" y="18" width="1200" height="10" fill="#ececec"/>
+  <line x1="0" y1="28" x2="1200" y2="28" stroke="#b2b2b2" stroke-width="1"/>
+  <circle cx="18" cy="14" r="4.5" fill="#e67e00"/>
+  <text x="32" y="18" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="1.2" fill="#1a1a1a">SUPERVISION · SIGNAL FLOW</text>
+  <text x="1182" y="18" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#6e6e6e">THINKING  &lt;-&gt;  BUILDING</text>
 
-  <rect x="70" y="96" width="392" height="72" rx="12" fill="#ffffff" stroke="#c8d1dc" stroke-width="1.6"/>
-  <text x="266" y="127" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#1f2328">01..05 briefings</text>
-  <text x="266" y="152" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#57606a">read-only, synced from Git</text>
+  <!-- LEFT RACK: OBSIDIAN -->
+  <rect x="28" y="48" width="468" height="328" rx="4" fill="#e4e4e4" stroke="#b2b2b2" stroke-width="1.2"/>
+  <rect x="28" y="48" width="468" height="32" rx="4" fill="#ececec"/>
+  <rect x="28" y="70" width="468" height="10" fill="#ececec"/>
+  <line x1="28" y1="80" x2="496" y2="80" stroke="#b2b2b2" stroke-width="1"/>
+  <circle cx="48" cy="64" r="4.5" fill="#e67e00"/>
+  <text x="62" y="68" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.9" fill="#1a1a1a">OBSIDIAN VAULT</text>
+  <text x="480" y="68" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#6e6e6e">1 SMALL VAULT / PROJECT</text>
 
-  <rect x="70" y="186" width="392" height="72" rx="12" fill="#ffffff" stroke="#c8d1dc" stroke-width="1.6"/>
-  <text x="266" y="217" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#1f2328">notes/</text>
-  <text x="266" y="242" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#57606a">rough thoughts, never pulled</text>
+  <!-- Slot 1: 01..05 -->
+  <rect x="46" y="98" width="432" height="74" rx="3" fill="#f2f2f2" stroke="#bdbdbd" stroke-width="1"/>
+  <rect x="46" y="98" width="5" height="74" rx="2" fill="#e67e00"/>
+  <text x="68" y="128" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#1a1a1a">01..05 briefings</text>
+  <text x="68" y="152" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#555555">read-only snapshots synced out from Git</text>
+  <rect x="394" y="110" width="68" height="20" rx="2" fill="#e2e2e2" stroke="#bdbdbd" stroke-width="1"/>
+  <text x="428" y="124" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#e67e00">READONLY</text>
 
-  <rect x="70" y="276" width="392" height="72" rx="12" fill="#ffffff" stroke="#c8d1dc" stroke-width="1.6"/>
-  <text x="266" y="307" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#1f2328">inbox/</text>
-  <text x="266" y="332" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#57606a">proposals ready to build</text>
+  <!-- Slot 2: notes/ -->
+  <rect x="46" y="188" width="432" height="74" rx="3" fill="#f2f2f2" stroke="#bdbdbd" stroke-width="1"/>
+  <rect x="46" y="188" width="5" height="74" rx="2" fill="#a8a8a8"/>
+  <text x="68" y="218" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#1a1a1a">notes/</text>
+  <text x="68" y="242" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#555555">rough thoughts, scratchpad, never pulled</text>
+  <rect x="394" y="200" width="68" height="20" rx="2" fill="#e2e2e2" stroke="#bdbdbd" stroke-width="1"/>
+  <text x="428" y="214" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#6e6e6e">PRIVATE</text>
 
-  <rect x="704" y="34" width="460" height="352" rx="16" fill="#f6f8fa" stroke="#d0d7de" stroke-width="2"/>
-  <text x="934" y="72" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#1f2328">Git (project repo)</text>
+  <!-- Slot 3: inbox/ -->
+  <rect x="46" y="278" width="432" height="74" rx="3" fill="#f2f2f2" stroke="#bdbdbd" stroke-width="1"/>
+  <rect x="46" y="278" width="5" height="74" rx="2" fill="#008c72"/>
+  <text x="68" y="308" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#1a1a1a">inbox/</text>
+  <text x="68" y="332" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#555555">proposals queued for the coding agent</text>
+  <rect x="394" y="290" width="68" height="20" rx="2" fill="#e2e2e2" stroke="#bdbdbd" stroke-width="1"/>
+  <text x="428" y="304" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#008c72">OUTBOX</text>
 
-  <rect x="738" y="114" width="392" height="90" rx="12" fill="#ffffff" stroke="#c8d1dc" stroke-width="1.6"/>
-  <text x="934" y="151" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#1f2328">AGENTS.md · .agents/ · docs/</text>
-  <text x="934" y="179" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#57606a">constitution, rules, skills, roadmap</text>
+  <!-- RIGHT RACK: GIT REPO -->
+  <rect x="704" y="48" width="468" height="328" rx="4" fill="#e4e4e4" stroke="#b2b2b2" stroke-width="1.2"/>
+  <rect x="704" y="48" width="468" height="32" rx="4" fill="#ececec"/>
+  <rect x="704" y="70" width="468" height="10" fill="#ececec"/>
+  <line x1="704" y1="80" x2="1172" y2="80" stroke="#b2b2b2" stroke-width="1"/>
+  <circle cx="724" cy="64" r="4.5" fill="#008c72"/>
+  <text x="738" y="68" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.9" fill="#1a1a1a">GIT REPOSITORY</text>
+  <text x="1156" y="68" text-anchor="end" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#6e6e6e">SOURCE OF TRUTH</text>
 
-  <rect x="738" y="258" width="392" height="90" rx="12" fill="#ffffff" stroke="#c8d1dc" stroke-width="1.6"/>
-  <text x="934" y="295" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#1f2328">docs/research/</text>
-  <text x="934" y="323" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#57606a">proposed -&gt; adopted | superseded</text>
+  <!-- Device 1: AGENTS + rules + docs -->
+  <rect x="722" y="98" width="432" height="96" rx="3" fill="#f2f2f2" stroke="#bdbdbd" stroke-width="1"/>
+  <rect x="722" y="98" width="5" height="96" rx="2" fill="#e67e00"/>
+  <text x="744" y="136" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#1a1a1a">AGENTS.md · .agents/ · docs/</text>
+  <text x="744" y="164" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#555555">constitution, rules, skills, roadmap, architecture</text>
 
-  <line x1="738" y1="138" x2="470" y2="138" stroke="#4b5563" stroke-width="2.4" marker-end="url(#arr)"/>
-  <rect x="556" y="118" width="88" height="34" rx="17" fill="#eef2f6" stroke="#d0d7de" stroke-width="1.4"/>
-  <text x="600" y="140" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#1f2328">sync</text>
+  <!-- Device 2: docs/research/ -->
+  <rect x="722" y="256" width="432" height="96" rx="3" fill="#f2f2f2" stroke="#bdbdbd" stroke-width="1"/>
+  <rect x="722" y="256" width="5" height="96" rx="2" fill="#008c72"/>
+  <text x="744" y="294" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="16" font-weight="700" fill="#1a1a1a">docs/research/</text>
+  <text x="744" y="322" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#555555">proposed  -&gt;  adopted  |  superseded</text>
 
-  <line x1="462" y1="310" x2="730" y2="310" stroke="#4b5563" stroke-width="2.4" marker-end="url(#arr)"/>
-  <rect x="556" y="290" width="88" height="34" rx="17" fill="#eef2f6" stroke="#d0d7de" stroke-width="1.4"/>
-  <text x="600" y="312" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#1f2328">pull</text>
+  <!-- Internal vertical arrow: research -> AGENTS/docs -->
+  <line x1="938" y1="252" x2="938" y2="202" stroke="#787878" stroke-width="2" marker-end="url(#arr-wire)"/>
+  <rect x="888" y="216" width="100" height="18" rx="2" fill="#e2e2e2" stroke="#bdbdbd" stroke-width="1"/>
+  <text x="938" y="229" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" font-weight="700" fill="#555555">GRADUATE</text>
 
-  <line x1="934" y1="258" x2="934" y2="212" stroke="#4b5563" stroke-width="2.2" marker-end="url(#arr)"/>
+  <!-- Patch cable 1: sync (Git -> Obsidian) -->
+  <line x1="722" y1="135" x2="486" y2="135" stroke="#e67e00" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+  <circle cx="722" cy="135" r="4.5" fill="#e4e4e4" stroke="#e67e00" stroke-width="1.8"/>
+  <rect x="556" y="119" width="88" height="32" rx="3" fill="#f9e5c6" stroke="#e67e00" stroke-width="1.2"/>
+  <text x="600" y="139" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="0.8" fill="#e67e00">SYNC</text>
+
+  <!-- Patch cable 2: pull (Obsidian -> Git) -->
+  <line x1="478" y1="314" x2="714" y2="314" stroke="#008c72" stroke-width="2.2" marker-end="url(#arr-teal)"/>
+  <circle cx="478" cy="314" r="4.5" fill="#e4e4e4" stroke="#008c72" stroke-width="1.8"/>
+  <rect x="556" y="298" width="88" height="32" rx="3" fill="#cdeae3" stroke="#008c72" stroke-width="1.2"/>
+  <text x="600" y="318" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="0.8" fill="#008c72">PULL</text>
 </svg>

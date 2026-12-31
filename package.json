@@ -1,7 +1,7 @@
 {
   "name": "supervision",
   "version": "0.4.0",
-  "description": "Progressive 4-tier AI development workflow, wired guardrails, and bidirectional Obsidian Project Brain template.",
+  "description": "A bit of super vision for your agent, and a bit of supervision of your agent. Separate Obsidian thinking from Git building.",
   "type": "module",
   "bin": {
     "supervision": "./bin/supervision.mjs"
